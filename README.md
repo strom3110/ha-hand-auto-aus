@@ -123,6 +123,7 @@ MIT
 
 ## Änderungen
 
+- **1.4.1** – Fehlermeldung beim Neuladen der Gruppe behoben; veraltete Geräteverknüpfung entfernt.
 - **1.4.0** – Eigene Dashboard-Karte `custom:hand-auto-aus-card` (Wochen-Zeitleiste mit allen Steckdosen).
 - **1.3.0** – Gruppe mit mehreren Ausgängen („Ausgang hinzufügen“), je Ausgang eigenes Gerät mit Modus, Soll, Rückmeldung
   und Störung. Bestehende Einträge werden automatisch umgestellt: der bisherige Ausgang wird der erste Ausgang der Gruppe.

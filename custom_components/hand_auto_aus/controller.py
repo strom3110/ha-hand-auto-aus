@@ -335,6 +335,7 @@ class HandAutoAusController(_Listeners):
         self.desired: bool | None = None
         self.reason: str = ""
         self._unsubs: list[CALLBACK_TYPE] = []
+        self._started_unsub: CALLBACK_TYPE | None = None
         self.times: dict[str, time] = {
             k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
         }
@@ -450,13 +451,17 @@ class HandAutoAusController(_Listeners):
         else:
             @callback
             def _on_started(_event: Event) -> None:
+                self._started_unsub = None  # einmaliger Listener ist damit erledigt
                 self._unsubs.append(async_call_later(hass, STARTUP_DELAY, _start_apply))
 
-            self._unsubs.append(
-                hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
+            self._started_unsub = hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED, _on_started
             )
 
     async def async_stop(self) -> None:
+        if self._started_unsub is not None:
+            self._started_unsub()
+            self._started_unsub = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()

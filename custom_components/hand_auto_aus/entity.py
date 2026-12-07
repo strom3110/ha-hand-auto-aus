@@ -41,7 +41,6 @@ class AusgangEntity(Entity):
 
     def __init__(self, output: OutputController, key: str) -> None:
         self.output = output
-        entry = output.group.entry
         self._attr_unique_id = f"{output.subentry_id}_{key}"
         self._attr_translation_key = key
         self._attr_device_info = DeviceInfo(
@@ -50,7 +49,6 @@ class AusgangEntity(Entity):
             manufacturer="Hand Automatik Aus",
             model="Ausgang",
             entry_type=DeviceEntryType.SERVICE,
-            via_device=(DOMAIN, entry.entry_id),
         )
 
     async def async_added_to_hass(self) -> None:

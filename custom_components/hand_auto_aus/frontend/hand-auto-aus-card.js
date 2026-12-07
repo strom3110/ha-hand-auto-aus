@@ -3,7 +3,7 @@
  * entity: binary_sensor.<gruppe>_..._soll   (Soll-Sensor der Gruppe)
  * title: optional
  */
-const HAA_VERSION = "1.4.0";
+const HAA_VERSION = "1.4.1";
 const HAA_DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const HAA_GROUP_MODES = [
   ["hand", "Hand Ein"],
