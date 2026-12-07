@@ -246,3 +246,20 @@ async def test_restore_output_mode(hass: HomeAssistant) -> None:
     await _setup(hass, [_sub("S1", "Dose A", output_entities=["input_boolean.a"])])
     assert _st(hass, "select.dose_a_modus") == "manuell"
     assert _st(hass, "select.gruppe_betriebsart") == "aus"
+
+
+async def test_card_attributes(hass: HomeAssistant) -> None:
+    await _base(hass)
+    hass.states.async_set("switch.rm", "on")
+    await _setup(hass, [_sub("S1", "Fenster", output_entities=["input_boolean.a"], knx_feedback="switch.rm")])
+    soll = hass.states.get(_eid(hass, "G1", "binary_sensor", "soll"))
+    a = soll.attributes
+    assert a["karte"] == 1 and a["gruppe"] == "Gruppe"
+    assert a["betriebsart_entitaet"] == _eid(hass, "G1", "select", "betriebsart")
+    assert a["zeiten"]["werktag"] == [["05:30", "09:00"], ["16:00", "22:30"]]
+    assert len(a["wochentage"]) == 7 and len(a["monate"]) == 12
+    (o,) = a["ausgaenge_details"]
+    assert o["name"] == "Fenster" and o["modus"] == "gruppe"
+    assert o["modus_entitaet"] == _eid(hass, "S1", "select", "modus")
+    assert o["rueckmeldung_entitaet"] == "switch.rm"
+    assert o["stoerung_entitaet"] == _eid(hass, "S1", "binary_sensor", "ausgang_stoerung")

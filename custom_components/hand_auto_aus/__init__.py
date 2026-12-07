@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from types import MappingProxyType
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME, Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_KNX_ADDRESS, CONF_KNX_FEEDBACK, CONF_OUTPUT_ENTITIES, SUBENTRY_AUSGANG
+from .const import (
+    CARD_FILE,
+    CARD_URL,
+    CONF_KNX_ADDRESS,
+    CONF_KNX_FEEDBACK,
+    CONF_OUTPUT_ENTITIES,
+    DOMAIN,
+    SUBENTRY_AUSGANG,
+    VERSION,
+)
 from .controller import HandAutoAusController
 
 _LOGGER = logging.getLogger(__name__)
@@ -22,6 +34,21 @@ PLATFORMS: list[Platform] = [
 ]
 
 type HandAutoAusConfigEntry = ConfigEntry[HandAutoAusController]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Dashboard-Karte bereitstellen (ohne manuelle Ressource)."""
+    if getattr(hass, "http", None) is None:  # z. B. in Tests ohne HTTP
+        return True
+    from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+    from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+
+    path = Path(__file__).parent / "frontend" / CARD_FILE
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
+    add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
+    return True
 
 _OUTPUT_KEYS = (CONF_OUTPUT_ENTITIES, CONF_KNX_ADDRESS, CONF_KNX_FEEDBACK)
 

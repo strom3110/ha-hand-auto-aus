@@ -78,3 +78,8 @@ MONTH_KEYS = [
     "januar", "februar", "maerz", "april", "mai", "juni",
     "juli", "august", "september", "oktober", "november", "dezember",
 ]
+
+# Dashboard-Karte
+CARD_FILE = "hand-auto-aus-card.js"
+CARD_URL = f"/{DOMAIN}/{CARD_FILE}"
+VERSION = "1.4.0"

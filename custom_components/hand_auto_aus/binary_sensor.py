@@ -10,9 +10,11 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HandAutoAusConfigEntry
+from .const import DOMAIN, MONTH_KEYS, WEEKDAY_KEYS, WEEKEND_PREFIX, WINDOWS
 from .entity import AusgangEntity, HandAutoAusEntity
 
 
@@ -55,6 +57,46 @@ class GruppeSollSensor(HandAutoAusEntity, BinarySensorEntity):
             "zeitplan_grund": c.auto_reason,
             "naechster_wechsel": c.next_change,
             "ausgaenge": [o.name for o in c.outputs.values()],
+            **self._card_attributes(),
+        }
+
+    def _eid(self, domain: str, unique_id: str) -> str | None:
+        return er.async_get(self.hass).async_get_entity_id(domain, DOMAIN, unique_id)
+
+    def _card_attributes(self) -> dict[str, Any]:
+        """Daten für die Dashboard-Karte custom:hand-auto-aus-card."""
+        c = self.controller
+        entry_id = c.entry.entry_id
+        zeiten = None
+        if c.uses_own_times:
+            fmt = lambda t: t.strftime("%H:%M")  # noqa: E731
+            zeiten = {
+                profil: [[fmt(c.times[prefix + a]), fmt(c.times[prefix + b])] for a, b in WINDOWS]
+                for profil, prefix in (("werktag", ""), ("wochenende", WEEKEND_PREFIX))
+            }
+        return {
+            "karte": 1,
+            "gruppe": c.entry.title,
+            "betriebsart_entitaet": self._eid("select", f"{entry_id}_betriebsart"),
+            "zeitplan_helfer": c.schedule_entity,
+            "zeiten": zeiten,
+            "wochentage": [c.weekdays[k] for k in WEEKDAY_KEYS],
+            "monate": [c.months[k] for k in MONTH_KEYS],
+            "ausgaenge_details": [
+                {
+                    "name": o.name,
+                    "modus": o.own_mode,
+                    "wirksam": o.effective_mode,
+                    "soll": o.desired,
+                    "stoerung": o.feedback_problem,
+                    "modus_entitaet": self._eid("select", f"{o.subentry_id}_modus"),
+                    "soll_entitaet": self._eid("binary_sensor", f"{o.subentry_id}_ausgang_soll"),
+                    "stoerung_entitaet": self._eid("binary_sensor", f"{o.subentry_id}_ausgang_stoerung"),
+                    "rueckmeldung_entitaet": o.feedback_entity,
+                    "knx_adressen": o.knx_addresses,
+                }
+                for o in c.outputs.values()
+            ],
         }
 
 

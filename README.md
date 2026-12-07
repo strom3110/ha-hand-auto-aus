@@ -84,48 +84,26 @@ Steckdose dauerhaft aus bleiben, während die anderen dem Zeitplan folgen.
 
 Einen Ausgang ändern oder löschen: an der Integration beim Ausgang ⋮ → *Neu konfigurieren* bzw. *Löschen*.
 
-## Dashboard-Beispiel
+## Dashboard-Karte
 
-Je Ausgang eine Kachel-Gruppe:
+Die Integration bringt eine eigene Karte mit – sie wird automatisch geladen, eine Ressource muss nicht eingetragen werden.
 
-```yaml
-type: grid
-cards:
-  - type: heading
-    heading: Steckdose TV
-    heading_style: subtitle
-  - type: tile
-    entity: select.steckdose_tv_modus
-    name: Modus
-    features: [{ type: select-options }]
-    grid_options: { columns: full }
-  - type: tile
-    entity: switch.wohnzimmer_steckdose_tv      # Rückmeldung
-    name: Ist
-    grid_options: { columns: 4 }
-  - type: tile
-    entity: binary_sensor.steckdose_tv_soll
-    name: Soll
-    grid_options: { columns: 4 }
-  - type: tile
-    entity: binary_sensor.steckdose_tv_storung
-    name: Störung
-    grid_options: { columns: 4 }
-```
-
-Übersicht aller Ausgänge (passt sich automatisch an):
+![Wochen-Zeitleiste](docs/karte.png)
 
 ```yaml
-type: markdown
-content: >
-  | Ausgang | Modus | Soll | Ist | |
-  |---|---|---|---|---|
-  {% for e in integration_entities('hand_auto_aus') | select('match', 'binary_sensor\\..*_soll$')
-     | reject('in', integration_entities('hand_auto_aus') | select('match', '.*gruppe_soll$') | list) %}
-  {%- set a = states[e].attributes %}{% if a.ausgang %}
-  | {{ a.ausgang }} | {{ a.wirksame_betriebsart }} | {{ 'EIN' if is_state(e,'on') else 'AUS' }} | {{ a.rueckmeldung or '–' }} | {{ '⚠️' if a.stoerung else '' }} |
-  {%- endif %}{% endfor %}
+type: custom:hand-auto-aus-card
+entity: binary_sensor.steckdosen_zeitplan_gruppe_soll   # Soll-Sensor der Gruppe
+title: Steckdosen   # optional
 ```
+
+- **Kopf:** Betriebsart der Gruppe zum Antippen, Zeitplan-Status und nächster Wechsel.
+- **Wochen-Zeitleiste:** Mo–So mit den Schaltzeiten (blau = Werktag, grün = Wochenende), roter Strich = jetzt,
+  freie Tage blass, inaktiver Monat gedämpft.
+- **Je Steckdose eine Zeile:** Modus zum Antippen (Wie Gruppe / Hand / Auto / Aus / Manuell) und Status
+  (ein / aus / Störung) mit Soll und Ist. Neue Ausgänge erscheinen automatisch.
+- Antippen von Titel, Steckdosenname oder Status öffnet die Details.
+
+Die Zeiten selbst änderst du an den Zeit-Entitäten der Gruppe (z. B. als Kacheln daneben).
 
 ## Blueprint (ohne Installation)
 
@@ -145,6 +123,7 @@ MIT
 
 ## Änderungen
 
+- **1.4.0** – Eigene Dashboard-Karte `custom:hand-auto-aus-card` (Wochen-Zeitleiste mit allen Steckdosen).
 - **1.3.0** – Gruppe mit mehreren Ausgängen („Ausgang hinzufügen“), je Ausgang eigenes Gerät mit Modus, Soll, Rückmeldung
   und Störung. Bestehende Einträge werden automatisch umgestellt: der bisherige Ausgang wird der erste Ausgang der Gruppe.
 - **1.2.0** – Schaltzeiten getrennt für Werktag und Wochenende. Beim Update übernimmt das Wochenende die bisherigen Zeiten.
