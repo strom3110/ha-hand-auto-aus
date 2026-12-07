@@ -89,16 +89,28 @@
     },
     "time": {
       "zeit_1_ein": {
-        "name": "Time 1 on"
+        "name": "Workday time 1 on"
+      },
+      "wochenende_zeit_1_ein": {
+        "name": "Weekend time 1 on"
       },
       "zeit_1_aus": {
-        "name": "Time 1 off"
+        "name": "Workday time 1 off"
+      },
+      "wochenende_zeit_1_aus": {
+        "name": "Weekend time 1 off"
       },
       "zeit_2_ein": {
-        "name": "Time 2 on"
+        "name": "Workday time 2 on"
+      },
+      "wochenende_zeit_2_ein": {
+        "name": "Weekend time 2 on"
       },
       "zeit_2_aus": {
-        "name": "Time 2 off"
+        "name": "Workday time 2 off"
+      },
+      "wochenende_zeit_2_aus": {
+        "name": "Weekend time 2 off"
       }
     },
     "switch": {

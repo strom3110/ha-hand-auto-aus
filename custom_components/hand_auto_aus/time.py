@@ -35,6 +35,7 @@ class SchaltzeitEntity(HandAutoAusEntity, TimeEntity, RestoreEntity):
         super().__init__(controller, key)
         self._key = key
         self._attr_icon = "mdi:clock-start" if key.endswith("_ein") else "mdi:clock-end"
+        self._attr_translation_key = key
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

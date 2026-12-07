@@ -23,6 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HandAutoAusConfigEntry) 
     controller = HandAutoAusController(hass, entry)
     entry.runtime_data = controller
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    controller.finish_restore()
     await controller.async_start()
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True

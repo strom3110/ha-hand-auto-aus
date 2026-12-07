@@ -45,6 +45,8 @@ from .const import (
     DOMAIN,
     MONTH_KEYS,
     WEEKDAY_KEYS,
+    WEEKEND_PREFIX,
+    WEEKEND_TIME_KEYS,
     WINDOWS,
     MODE_AUS,
     MODE_AUTO,
@@ -92,6 +94,7 @@ class HandAutoAusController:
         self.times: dict[str, time] = {
             k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
         }
+        self._restored_times: set[str] = set()
         self.weekdays: dict[str, bool] = {k: True for k in WEEKDAY_KEYS}
         opt_months = [str(m) for m in (entry.options.get(CONF_MONTHS) or DEFAULTS[CONF_MONTHS])]
         self.months: dict[str, bool] = {
@@ -234,6 +237,21 @@ class HandAutoAusController:
         self.times[key] = value
         if apply:
             self._settings_changed()
+        else:
+            self._restored_times.add(key)
+
+    @callback
+    def finish_restore(self) -> None:
+        """Wochenendzeiten ohne gespeicherten Wert übernehmen die Werktagszeiten.
+
+        So behält ein Ausgang aus einer älteren Version nach dem Update seine
+        Schaltzeiten auch am Wochenende.
+        """
+        for key in WEEKEND_TIME_KEYS:
+            if key not in self._restored_times:
+                self.times[key] = self.times[key.removeprefix(WEEKEND_PREFIX)]
+        self._compute()
+        self._notify()
 
     @callback
     def set_weekday(self, key: str, value: bool, apply: bool = True) -> None:
@@ -275,22 +293,29 @@ class HandAutoAusController:
             )
 
     # ------------------------------------------------------------------ Logik
+    def _windows(self, weekday: int) -> list[tuple[time, time]]:
+        """Zeitfenster des Tages: Mo–Fr Werktag, Sa/So Wochenende."""
+        prefix = WEEKEND_PREFIX if weekday % 7 >= 5 else ""
+        return [(self.times[prefix + a], self.times[prefix + b]) for a, b in WINDOWS]
+
     def _window_active(self, now: datetime) -> bool:
-        """Liegt 'now' in einem eigenen Zeitfenster eines aktiven Wochentags?"""
+        """Liegt 'now' in einem eigenen Zeitfenster eines aktiven Wochentags?
+
+        Ein Fenster über Mitternacht gehört zu dem Tag, an dem es beginnt.
+        """
         t = now.time().replace(tzinfo=None)
         wd = now.weekday()
         day_ok = lambda d: self.weekdays[WEEKDAY_KEYS[d % 7]]  # noqa: E731
-        for on_key, off_key in WINDOWS:
-            on, off = self.times[on_key], self.times[off_key]
-            if on == off:
-                continue  # Fenster deaktiviert
-            if on < off:
-                if on <= t < off and day_ok(wd):
+        if day_ok(wd):
+            for on, off in self._windows(wd):
+                if on == off:
+                    continue  # Fenster deaktiviert
+                if (on < off and on <= t < off) or (on > off and t >= on):
                     return True
-            else:  # über Mitternacht
-                if t >= on and day_ok(wd):
-                    return True
-                if t < off and day_ok(wd - 1):
+        prev = (wd - 1) % 7
+        if day_ok(prev):
+            for on, off in self._windows(prev):
+                if on > off and t < off:
                     return True
         return False
 

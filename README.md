@@ -14,8 +14,9 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 | **Aus** | dauerhaft AUS |
 | **Manuell** | HA schaltet nicht. Bedienung nur am Gerät bzw. KNX-Taster, kein stündliches Senden |
 
-- **Schaltzeiten direkt in der Integration:** zwei Zeitfenster (*Zeit 1 Ein/Aus*, *Zeit 2 Ein/Aus*), auch über Mitternacht.
-  Ist Ein gleich Aus, ist das Fenster abgeschaltet. Alles direkt im Dashboard änderbar, kein Helfer nötig.
+- **Schaltzeiten direkt in der Integration:** je zwei Zeitfenster für **Werktag (Mo–Fr)** und **Wochenende (Sa, So)**,
+  auch über Mitternacht (ein Fenster gehört zu dem Tag, an dem es beginnt). Ist Ein gleich Aus, ist das Fenster abgeschaltet.
+  Alles direkt im Dashboard änderbar, kein Helfer nötig.
 - **Wochenkalender:** je ein Schalter Montag bis Sonntag.
 - **Monatskalender:** je ein Schalter Januar bis Dezember.
 - Wahlweise statt der eigenen Zeiten ein vorhandener **Zeitplan-Helfer** (grafischer Wocheneditor mit Zeiten je Tag).
@@ -34,7 +35,8 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 | `select.<name>_betriebsart` | Hand Ein / Automatik / Aus / Manuell |
 | `binary_sensor.<name>_ausgang_soll` | Sollzustand. Attribute: Grund, nächster Wechsel, zuletzt gesendet, Rückmeldung |
 | `binary_sensor.<name>_ruckmeldung_storung` | nur mit KNX-Rückmeldung: Störung, wenn die Rückmeldung nicht kommt |
-| `time.<name>_zeit_1_ein` … `time.<name>_zeit_2_aus` | Schaltzeiten (ohne Zeitplan-Helfer) |
+| `time.<name>_zeit_1_ein` … `time.<name>_zeit_2_aus` | Schaltzeiten Werktag (ohne Zeitplan-Helfer) |
+| `time.<name>_wochenende_zeit_1_ein` … `_wochenende_zeit_2_aus` | Schaltzeiten Wochenende (ohne Zeitplan-Helfer) |
 | `switch.<name>_montag` … `switch.<name>_sonntag` | Wochentage (ohne Zeitplan-Helfer) |
 | `switch.<name>_januar` … `switch.<name>_dezember` | Monate |
 
@@ -57,7 +59,7 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 
 1. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hand Automatik Aus“*:
    Name und Ausgang wählen (Entität und/oder KNX-Adresse und Rückmeldung). Den Zeitplan-Helfer leer lassen.
-2. Zeiten, Wochentage und Monate an den neuen Entitäten einstellen (Standard: 05:30–09:00 und 16:00–22:30, täglich, alle Monate).
+2. Zeiten, Wochentage und Monate an den neuen Entitäten einstellen (Standard: 05:30–09:00 und 16:00–22:30 an Werktagen und am Wochenende, alle Monate).
 3. Unter **Konfigurieren** stellst du Kalender, Rückmeldeprüfung und das stündliche Senden ein.
 
 Für jeden weiteren Ausgang fügst du die Integration erneut hinzu.
@@ -106,3 +108,9 @@ pytest tests
 ## Lizenz
 
 MIT
+
+## Änderungen
+
+- **1.2.0** – Schaltzeiten getrennt für Werktag und Wochenende. Beim Update übernimmt das Wochenende die bisherigen Zeiten.
+- **1.1.0** – Schaltzeiten, Wochentage und Monate als eigene Entitäten. Zeitplan-Helfer nur noch optional.
+- **1.0.0** – Erste Version.

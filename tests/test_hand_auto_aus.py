@@ -221,3 +221,59 @@ async def test_schedule_mode_has_no_time_entities(hass: HomeAssistant) -> None:
     assert _eid(hass, entry, "time", "zeit_1_ein") is None
     assert _eid(hass, entry, "switch", "montag") is None
     assert _eid(hass, entry, "switch", "januar") is not None
+
+
+# ---------------------------------------------------------------- v1.2 Werktag / Wochenende
+async def test_weekend_times(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _setup_own(hass, freezer, _local(2026, 12, 12, 6, 0))  # Samstag 06:00
+    out = lambda: hass.states.get("input_boolean.out").state  # noqa: E731
+    assert out() == "on"  # Wochenende übernimmt Standardzeiten
+    await hass.services.async_call("time", "set_value", {"entity_id": _eid(hass, entry, "time", "wochenende_zeit_1_ein"), "time": "07:00:00"}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "off"  # Samstag erst ab 07:00
+    soll = hass.states.get(_eid(hass, entry, "binary_sensor", "soll"))
+    assert soll.attributes["naechster_wechsel"].startswith("2026-12-12T07:00")
+    # Werktagszeit ändern wirkt am Samstag nicht
+    await hass.services.async_call("time", "set_value", {"entity_id": _eid(hass, entry, "time", "zeit_1_ein"), "time": "04:00:00"}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "off"
+    # Montag 06:00 -> Werktag
+    freezer.move_to(_local(2026, 12, 14, 6, 0))
+    async_fire_time_changed(hass, _local(2026, 12, 14, 6, 0))
+    await hass.async_block_till_done()
+    assert out() == "on"
+
+
+async def test_friday_night_uses_workday_window(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _setup_own(hass, freezer, _local(2026, 12, 12, 1, 0))  # Samstag 01:00
+    out = lambda: hass.states.get("input_boolean.out").state  # noqa: E731
+    await hass.services.async_call("time", "set_value", {"entity_id": _eid(hass, entry, "time", "zeit_2_aus"), "time": "02:00:00"}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "on"  # Freitag 16:00 bis Samstag 02:00 (Werktagsfenster)
+
+
+async def test_update_copies_workday_to_weekend(hass: HomeAssistant, freezer) -> None:
+    """Ausgang aus v1.1: nur Werktagszeiten gespeichert -> Wochenende übernimmt sie."""
+    from homeassistant.core import State
+    from pytest_homeassistant_custom_component.common import mock_restore_cache
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(_local(2026, 12, 12, 12, 0))
+    entry = MockConfigEntry(domain=DOMAIN, title="Steckdose", data={}, options={**DEFAULTS, "output_entities": ["input_boolean.out"]}, entry_id="E1")
+    mock_restore_cache(hass, [
+        State("time.steckdose_time_1_on", "05:00:00"),
+        State("time.steckdose_time_2_off", "23:00:00"),
+    ])
+    reg = er.async_get(hass)
+    reg.async_get_or_create("time", DOMAIN, "E1_zeit_1_ein", suggested_object_id="steckdose_time_1_on")
+    reg.async_get_or_create("time", DOMAIN, "E1_zeit_2_aus", suggested_object_id="steckdose_time_2_off")
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"out": {}}})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(_eid(hass, entry, "time", "zeit_1_ein")).state == "05:00:00"
+    assert hass.states.get(_eid(hass, entry, "time", "wochenende_zeit_1_ein")).state == "05:00:00"
+    assert hass.states.get(_eid(hass, entry, "time", "wochenende_zeit_2_aus")).state == "23:00:00"
+    assert hass.states.get(_eid(hass, entry, "time", "wochenende_zeit_1_aus")).state == "09:00:00"
