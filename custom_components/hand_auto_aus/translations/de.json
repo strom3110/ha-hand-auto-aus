@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hand / Automatik / Aus",
+        "description": "Neuen Ausgang mit Betriebsartenschalter anlegen. Monate, Kalender und stündliches Senden stellst du danach unter „Konfigurieren“ ein.",
+        "data": {
+          "name": "Name",
+          "schedule_entity": "Wochenplan (Zeitplan-Helfer)",
+          "output_entities": "Zu schaltende Entitäten",
+          "knx_address": "KNX-Gruppenadresse(n) Schalten",
+          "knx_feedback": "KNX-Rückmeldung (Entität)"
+        },
+        "data_description": {
+          "schedule_entity": "Schaltzeiten je Wochentag. Anlegen unter Einstellungen → Geräte & Dienste → Helfer → Zeitplan.",
+          "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
+          "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
+          "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor."
+        }
+      }
+    },
+    "error": {
+      "no_output": "Bitte mindestens eine Entität oder eine KNX-Adresse angeben.",
+      "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "data": {
+          "schedule_entity": "Wochenplan (Zeitplan-Helfer)",
+          "output_entities": "Zu schaltende Entitäten",
+          "knx_address": "KNX-Gruppenadresse(n) Schalten",
+          "knx_feedback": "KNX-Rückmeldung (Entität)",
+          "months": "Aktive Monate (Automatik)",
+          "calendars": "Kalender (optional)",
+          "calendar_logic": "Kalender-Logik",
+          "check_feedback": "Rückmeldung prüfen und bei Abweichung erneut senden",
+          "feedback_wait": "Wartezeit auf Rückmeldung",
+          "feedback_retries": "Wiederholungen bei fehlender Rückmeldung",
+          "notify_on_error": "Benachrichtigung bei fehlender Rückmeldung",
+          "resend_hand": "KNX stündlich senden in „Hand Ein“",
+          "resend_auto": "KNX stündlich senden in „Automatik“",
+          "resend_aus": "KNX stündlich senden in „Aus“",
+          "resend_minute": "Minute der vollen Stunde für das stündliche Senden"
+        },
+        "data_description": {
+          "schedule_entity": "Schaltzeiten je Wochentag. Anlegen unter Einstellungen → Geräte & Dienste → Helfer → Zeitplan.",
+          "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
+          "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
+          "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor.",
+          "calendars": "z. B. lokaler Kalender „Urlaub“.",
+          "resend_minute": "Bei mehreren Ausgängen verschiedene Minuten wählen."
+        }
+      }
+    },
+    "error": {
+      "no_output": "Bitte mindestens eine Entität oder eine KNX-Adresse angeben.",
+      "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
+    }
+  },
+  "selector": {
+    "months": {
+      "options": {
+        "1": "Januar",
+        "2": "Februar",
+        "3": "März",
+        "4": "April",
+        "5": "Mai",
+        "6": "Juni",
+        "7": "Juli",
+        "8": "August",
+        "9": "September",
+        "10": "Oktober",
+        "11": "November",
+        "12": "Dezember"
+      }
+    },
+    "calendar_logic": {
+      "options": {
+        "sperren": "Automatik gesperrt, solange ein Termin läuft (z. B. Urlaub)",
+        "nur_termin": "Automatik nur aktiv, solange ein Termin läuft"
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "betriebsart": {
+        "name": "Betriebsart",
+        "state": {
+          "hand": "Hand Ein",
+          "auto": "Automatik",
+          "aus": "Aus",
+          "manuell": "Manuell"
+        }
+      }
+    },
+    "binary_sensor": {
+      "soll": {
+        "name": "Ausgang Soll"
+      },
+      "rueckmeldung_stoerung": {
+        "name": "Rückmeldung Störung"
+      }
+    }
+  }
+}

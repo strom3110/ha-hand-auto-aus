@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Manual / Automatic / Off",
+        "description": "Create a new output with a mode selector. Months, calendars and hourly resend are set afterwards under \"Configure\".",
+        "data": {
+          "name": "Name",
+          "schedule_entity": "Weekly schedule (schedule helper)",
+          "output_entities": "Entities to switch",
+          "knx_address": "KNX group address(es) for switching",
+          "knx_feedback": "KNX feedback (entity)"
+        },
+        "data_description": {
+          "schedule_entity": "Switching times per weekday. Create under Settings → Devices & services → Helpers → Schedule.",
+          "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
+          "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
+          "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor."
+        }
+      }
+    },
+    "error": {
+      "no_output": "Please enter at least one entity or one KNX address.",
+      "invalid_address": "Invalid KNX address (format 1/2/3)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "data": {
+          "schedule_entity": "Weekly schedule (schedule helper)",
+          "output_entities": "Entities to switch",
+          "knx_address": "KNX group address(es) for switching",
+          "knx_feedback": "KNX feedback (entity)",
+          "months": "Active months (automatic)",
+          "calendars": "Calendars (optional)",
+          "calendar_logic": "Calendar logic",
+          "check_feedback": "Check feedback and resend on mismatch",
+          "feedback_wait": "Feedback wait time",
+          "feedback_retries": "Retries when feedback is missing",
+          "notify_on_error": "Notify when feedback is missing",
+          "resend_hand": "Resend KNX hourly in \"Manual on\"",
+          "resend_auto": "Resend KNX hourly in \"Automatic\"",
+          "resend_aus": "Resend KNX hourly in \"Off\"",
+          "resend_minute": "Minute of the hour for hourly resend"
+        },
+        "data_description": {
+          "schedule_entity": "Switching times per weekday. Create under Settings → Devices & services → Helpers → Schedule.",
+          "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
+          "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
+          "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor.",
+          "calendars": "e.g. a local calendar \"Holiday\".",
+          "resend_minute": "Use different minutes for several outputs."
+        }
+      }
+    },
+    "error": {
+      "no_output": "Please enter at least one entity or one KNX address.",
+      "invalid_address": "Invalid KNX address (format 1/2/3)."
+    }
+  },
+  "selector": {
+    "months": {
+      "options": {
+        "1": "January",
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
+      }
+    },
+    "calendar_logic": {
+      "options": {
+        "sperren": "Automatic blocked while an event is active (e.g. holiday)",
+        "nur_termin": "Automatic only active while an event is active"
+      }
+    }
+  },
+  "entity": {
+    "select": {
+      "betriebsart": {
+        "name": "Mode",
+        "state": {
+          "hand": "Manual on",
+          "auto": "Automatic",
+          "aus": "Off",
+          "manuell": "Hands off"
+        }
+      }
+    },
+    "binary_sensor": {
+      "soll": {
+        "name": "Output target"
+      },
+      "rueckmeldung_stoerung": {
+        "name": "Feedback fault"
+      }
+    }
+  }
+}

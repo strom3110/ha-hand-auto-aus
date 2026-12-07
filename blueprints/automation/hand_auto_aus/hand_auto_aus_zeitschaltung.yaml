@@ -1,0 +1,391 @@
+blueprint:
+  name: Hand / Automatik / Aus – Zeitschaltung (Entität oder KNX)
+  description: >
+    Betriebsartenschalter **Hand Ein / Automatik / Aus** für einen Ausgang.
+
+
+    * **Hand Ein** – Ausgang dauerhaft EIN
+
+    * **Aus** – Ausgang dauerhaft AUS
+
+    * **Automatik** – Ausgang folgt dem Wochenplan (Zeitplan-Helfer, z. B.
+    05:30–09:00 und 16:00–22:30), eingeschränkt auf die gewählten Monate und
+    optional auf einen Kalender (Urlaub sperren oder nur an Terminen schalten).
+
+    * **Manuell** (optional) – HA schaltet nicht, Bedienung nur am Gerät/KNX-Taster
+
+
+    Ausgang: beliebige Entitäten (Schalter, Licht, input_boolean …) und/oder
+    eine oder mehrere KNX-Gruppenadressen mit Rückmeldeobjekt. Bei KNX kann der
+    Befehl je Betriebsart einmal pro Stunde erneut gesendet werden.
+  domain: automation
+  author: Andreas Bräuer
+  source_url: https://github.com/strom3110/ha-hand-auto-aus/blob/main/blueprints/automation/hand_auto_aus/hand_auto_aus_zeitschaltung.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    steuerung:
+      name: Steuerung
+      icon: mdi:toggle-switch-variant
+      input:
+        mode_entity:
+          name: Betriebsart-Schalter
+          description: >
+            input_select (oder select) mit den drei Optionen für Hand Ein,
+            Automatik und Aus.
+          selector:
+            entity:
+              filter:
+                - domain:
+                    - input_select
+                    - select
+        schedule_entity:
+          name: Wochenplan
+          description: >
+            Zeitplan-Helfer (Einstellungen → Geräte & Dienste → Helfer →
+            Zeitplan). Hier stellst du die Schaltzeiten je Wochentag ein.
+          selector:
+            entity:
+              filter:
+                - domain: schedule
+        option_hand:
+          name: Optionstext "Hand Ein"
+          default: Hand Ein
+          selector:
+            text: {}
+        option_auto:
+          name: Optionstext "Automatik"
+          default: Automatik
+          selector:
+            text: {}
+        option_aus:
+          name: Optionstext "Aus"
+          default: Aus
+          selector:
+            text: {}
+        option_manuell:
+          name: Optionstext "Manuell" (optional)
+          description: >
+            Wenn der Betriebsart-Schalter diese Option hat, schaltet HA den
+            Ausgang gar nicht – kein Zeitplan, kein stündliches Senden. Bedienung
+            dann nur direkt am Gerät bzw. KNX-Taster.
+          default: Manuell
+          selector:
+            text: {}
+
+    kalender:
+      name: Kalender (Monate & Termine)
+      icon: mdi:calendar-month
+      collapsed: true
+      input:
+        months:
+          name: Aktive Monate
+          description: In welchen Monaten die Automatik schalten darf.
+          default: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - { value: "1", label: Januar }
+                - { value: "2", label: Februar }
+                - { value: "3", label: März }
+                - { value: "4", label: April }
+                - { value: "5", label: Mai }
+                - { value: "6", label: Juni }
+                - { value: "7", label: Juli }
+                - { value: "8", label: August }
+                - { value: "9", label: September }
+                - { value: "10", label: Oktober }
+                - { value: "11", label: November }
+                - { value: "12", label: Dezember }
+        calendar_entities:
+          name: Kalender (optional)
+          description: >
+            Ein oder mehrere Kalender, z. B. ein lokaler Kalender "Urlaub".
+            Leer lassen, wenn nicht benötigt.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain: calendar
+        calendar_logic:
+          name: Kalender-Logik
+          default: sperren
+          selector:
+            select:
+              mode: list
+              options:
+                - value: sperren
+                  label: Automatik gesperrt, solange ein Termin läuft (z. B. Urlaub)
+                - value: nur_termin
+                  label: Automatik nur aktiv, solange ein Termin läuft
+
+    ausgang_entitaet:
+      name: Ausgang – Entität
+      icon: mdi:power-socket-de
+      input:
+        output_target:
+          name: Zu schaltende Entitäten (optional)
+          description: Schalter, Licht, input_boolean, Lüfter … Leer lassen, wenn nur KNX genutzt wird.
+          default: {}
+          selector:
+            target:
+              entity:
+                - domain:
+                    - switch
+                    - light
+                    - input_boolean
+                    - fan
+
+    ausgang_knx:
+      name: Ausgang – KNX
+      icon: mdi:alpha-k-box-outline
+      collapsed: true
+      input:
+        knx_address:
+          name: KNX-Gruppenadresse(n) Schalten (optional)
+          description: >
+            z. B. 1/2/3 – mehrere Adressen mit Komma trennen. Gesendet wird DPT 1
+            (1 = Ein, 0 = Aus) über knx.send.
+          default: ""
+          selector:
+            text: {}
+        knx_feedback:
+          name: Rückmeldung (optional)
+          description: >
+            KNX-Entität mit der Status-/Rückmeldeadresse (binary_sensor oder
+            switch mit state_address). Wird zur Kontrolle nach dem Senden genutzt.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - binary_sensor
+                    - switch
+                    - light
+        knx_check_feedback:
+          name: Rückmeldung prüfen und bei Abweichung erneut senden
+          default: true
+          selector:
+            boolean: {}
+        knx_feedback_wait:
+          name: Wartezeit auf Rückmeldung
+          default: 5
+          selector:
+            number:
+              min: 1
+              max: 60
+              unit_of_measurement: s
+              mode: box
+        knx_feedback_retries:
+          name: Wiederholungen bei fehlender Rückmeldung
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 5
+              mode: box
+        notify_on_error:
+          name: Benachrichtigung bei fehlender Rückmeldung
+          default: true
+          selector:
+            boolean: {}
+
+    wiederholung:
+      name: KNX – stündliches Wiederholen
+      icon: mdi:repeat
+      collapsed: true
+      input:
+        resend_hand:
+          name: Stündlich senden in "Hand Ein"
+          default: true
+          selector:
+            boolean: {}
+        resend_auto:
+          name: Stündlich senden in "Automatik"
+          default: true
+          selector:
+            boolean: {}
+        resend_aus:
+          name: Stündlich senden in "Aus"
+          default: true
+          selector:
+            boolean: {}
+        resend_minute:
+          name: Minute der vollen Stunde
+          description: Bei mehreren Ausgängen unterschiedliche Minuten wählen, damit der Bus nicht auf einmal belastet wird.
+          default: "0"
+          selector:
+            select:
+              options: ["0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"]
+
+mode: queued
+max: 10
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input mode_entity
+    not_to:
+      - unavailable
+      - unknown
+    id: modus
+  - trigger: state
+    entity_id: !input schedule_entity
+    to: ~
+    id: zeitplan
+  - trigger: state
+    entity_id: !input calendar_entities
+    to: ~
+    id: kalender
+  - trigger: time
+    at: "00:00:10"
+    id: tageswechsel
+  - trigger: homeassistant
+    event: start
+    id: start
+  - trigger: time_pattern
+    minutes: !input resend_minute
+    id: wiederholung
+
+variables:
+  mode_entity: !input mode_entity
+  schedule_entity: !input schedule_entity
+  opt_hand: !input option_hand
+  opt_auto: !input option_auto
+  opt_aus: !input option_aus
+  opt_manuell: !input option_manuell
+  months: !input months
+  calendar_entities: !input calendar_entities
+  calendar_logic: !input calendar_logic
+  output_target: !input output_target
+  knx_address_raw: !input knx_address
+  knx_feedback: !input knx_feedback
+  check_fb: !input knx_check_feedback
+  fb_wait: !input knx_feedback_wait
+  fb_retries: !input knx_feedback_retries
+  notify_on_error: !input notify_on_error
+  resend_hand: !input resend_hand
+  resend_auto: !input resend_auto
+  resend_aus: !input resend_aus
+
+  modus: "{{ states(mode_entity) }}"
+  cal_list: "{{ calendar_entities if calendar_entities is list else ([calendar_entities] if calendar_entities else []) }}"
+  monat_ok: "{{ (now().month | string) in (months | map('string') | list) }}"
+  kalender_aktiv: "{{ cal_list | select('is_state', 'on') | list | count > 0 }}"
+  kalender_ok: "{{ cal_list | count == 0 or (kalender_aktiv if calendar_logic == 'nur_termin' else not kalender_aktiv) }}"
+  zeit_ok: "{{ is_state(schedule_entity, 'on') }}"
+  soll: >-
+    {% if modus == opt_hand %}on
+    {%- elif modus == opt_auto %}{{ 'on' if (zeit_ok and monat_ok and kalender_ok) else 'off' }}
+    {%- else %}off{% endif %}
+  knx_addresses: >-
+    {{ (knx_address_raw | string).replace(';', ',').split(',') | map('trim') | reject('eq', '') | list }}
+  fb_list: "{{ knx_feedback if knx_feedback is list else ([knx_feedback] if knx_feedback else []) }}"
+  fb_entity: "{{ fb_list | first if fb_list | count > 0 else '' }}"
+  has_target: >-
+    {{ output_target is mapping and (output_target.values() | select | list | count > 0) }}
+  resend_ok: >-
+    {{ (modus == opt_hand and resend_hand) or (modus == opt_auto and resend_auto) or (modus == opt_aus and resend_aus) }}
+
+actions:
+  # Manuell: HA lässt den Ausgang komplett in Ruhe
+  - if:
+      - condition: template
+        value_template: "{{ modus == opt_manuell }}"
+    then:
+      - stop: Manuell – HA schaltet nicht
+
+  # Unbekannte Betriebsart (z. B. Helfer nicht verfügbar) -> nichts tun
+  - condition: template
+    value_template: "{{ modus in [opt_hand, opt_auto, opt_aus] }}"
+
+  # Zeitplan-, Kalender- und Tageswechsel betreffen nur die Automatik
+  - if:
+      - condition: trigger
+        id: [zeitplan, kalender, tageswechsel]
+      - condition: template
+        value_template: "{{ modus != opt_auto }}"
+    then:
+      - stop: Nicht im Automatikbetrieb
+
+  # Nach dem Start etwas warten, bis KNX verbunden ist
+  - if:
+      - condition: trigger
+        id: start
+    then:
+      - delay:
+          seconds: 30
+
+  - variables:
+      is_resend: "{{ trigger.id == 'wiederholung' }}"
+      do_entity: "{{ has_target and not is_resend }}"
+      do_knx: "{{ knx_addresses | count > 0 and (not is_resend or resend_ok) }}"
+      knx_payload: "{{ 1 if soll == 'on' else 0 }}"
+
+  - condition: template
+    value_template: "{{ do_entity or do_knx }}"
+
+  # Ausgang Entität
+  - if:
+      - condition: template
+        value_template: "{{ do_entity }}"
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ soll == 'on' }}"
+        then:
+          - action: homeassistant.turn_on
+            target: !input output_target
+        else:
+          - action: homeassistant.turn_off
+            target: !input output_target
+
+  # Ausgang KNX
+  - if:
+      - condition: template
+        value_template: "{{ do_knx }}"
+    then:
+      - action: knx.send
+        data:
+          address: "{{ knx_addresses }}"
+          payload: "{{ knx_payload }}"
+      - if:
+          - condition: template
+            value_template: "{{ check_fb and fb_entity != '' }}"
+        then:
+          - repeat:
+              count: "{{ (fb_retries | int(0)) + 1 }}"
+              sequence:
+                - wait_template: "{{ is_state(fb_entity, soll) }}"
+                  timeout:
+                    seconds: "{{ fb_wait | int(5) }}"
+                - if:
+                    - condition: template
+                      value_template: "{{ wait.completed }}"
+                  then:
+                    - stop: Rückmeldung OK
+                - if:
+                    - condition: template
+                      value_template: "{{ repeat.index <= (fb_retries | int(0)) }}"
+                  then:
+                    - action: knx.send
+                      data:
+                        address: "{{ knx_addresses }}"
+                        payload: "{{ knx_payload }}"
+                  else:
+                    - if:
+                        - condition: template
+                          value_template: "{{ notify_on_error }}"
+                      then:
+                        - action: persistent_notification.create
+                          data:
+                            title: "KNX-Rückmeldung fehlt"
+                            message: >-
+                              {{ this.attributes.friendly_name | default('Zeitschaltung') }}:
+                              Soll {{ 'EIN' if soll == 'on' else 'AUS' }} an {{ knx_addresses | join(', ') }},
+                              Rückmeldung {{ fb_entity }} = {{ states(fb_entity) }}.
+                            notification_id: "{{ 'knx_rm_' ~ (this.entity_id | default('zeitschaltung')) }}"
