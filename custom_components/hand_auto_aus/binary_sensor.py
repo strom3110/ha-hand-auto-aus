@@ -14,7 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import HandAutoAusConfigEntry
-from .const import DOMAIN, MONTH_KEYS, WEEKDAY_KEYS, WEEKEND_PREFIX, WINDOWS
+from .const import DOMAIN, MONTH_KEYS, TIME_KEYS, WEEKDAY_KEYS, WEEKEND_PREFIX, WINDOWS
 from .entity import AusgangEntity, HandAutoAusEntity
 
 
@@ -82,6 +82,18 @@ class GruppeSollSensor(HandAutoAusEntity, BinarySensorEntity):
             "zeiten": zeiten,
             "wochentage": [c.weekdays[k] for k in WEEKDAY_KEYS],
             "monate": [c.months[k] for k in MONTH_KEYS],
+            "eintrag_id": entry_id,
+            "zeit_entitaeten": (
+                {k: self._eid("time", f"{entry_id}_{k}") for k in TIME_KEYS}
+                if c.uses_own_times
+                else None
+            ),
+            "wochentag_entitaeten": (
+                [self._eid("switch", f"{entry_id}_{k}") for k in WEEKDAY_KEYS]
+                if c.uses_own_times
+                else None
+            ),
+            "monat_entitaeten": [self._eid("switch", f"{entry_id}_{k}") for k in MONTH_KEYS],
             "ausgaenge_details": [
                 {
                     "name": o.name,

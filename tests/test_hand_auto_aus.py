@@ -263,3 +263,6 @@ async def test_card_attributes(hass: HomeAssistant) -> None:
     assert o["modus_entitaet"] == _eid(hass, "S1", "select", "modus")
     assert o["rueckmeldung_entitaet"] == "switch.rm"
     assert o["stoerung_entitaet"] == _eid(hass, "S1", "binary_sensor", "ausgang_stoerung")
+    assert a["zeit_entitaeten"]["wochenende_zeit_2_aus"] == _eid(hass, "G1", "time", "wochenende_zeit_2_aus")
+    assert a["wochentag_entitaeten"][0] == _eid(hass, "G1", "switch", "montag")
+    assert a["monat_entitaeten"][11] == _eid(hass, "G1", "switch", "dezember")

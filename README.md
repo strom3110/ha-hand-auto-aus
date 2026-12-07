@@ -92,18 +92,30 @@ Die Integration bringt eine eigene Karte mit – sie wird automatisch geladen, e
 
 ```yaml
 type: custom:hand-auto-aus-card
-entity: binary_sensor.steckdosen_zeitplan_gruppe_soll   # Soll-Sensor der Gruppe
-title: Steckdosen   # optional
 ```
 
-- **Kopf:** Betriebsart der Gruppe zum Antippen, Zeitplan-Status und nächster Wechsel.
-- **Wochen-Zeitleiste:** Mo–So mit den Schaltzeiten (blau = Werktag, grün = Wochenende), roter Strich = jetzt,
-  freie Tage blass, inaktiver Monat gedämpft.
-- **Je Steckdose eine Zeile:** Modus zum Antippen (Wie Gruppe / Hand / Auto / Aus / Manuell) und Status
-  (ein / aus / Störung) mit Soll und Ist. Neue Ausgänge erscheinen automatisch.
-- Antippen von Titel, Steckdosenname oder Status öffnet die Details.
+Ohne weitere Angaben zeigt die Karte oben ein **Dropdown mit allen Gruppen**. Die Auswahl merkt sich der Browser.
 
-Die Zeiten selbst änderst du an den Zeit-Entitäten der Gruppe (z. B. als Kacheln daneben).
+- **Gruppe wählen** im Dropdown, daneben *Neue Gruppe* (öffnet die Integrationsseite).
+- **Kopf:** Betriebsart der Gruppe zum Antippen, Störungen, Zeitplan-Status, nächster Wechsel.
+- **Wochen-Zeitleiste:** Mo–So (blau Werktag, grün Wochenende, roter Strich = jetzt, freie Tage blass).
+- **Je Steckdose eine Zeile:** Modus zum Antippen und Status ein / aus / Störung mit Soll und Ist.
+- **Einstellungen dieser Gruppe** (aufklappbar): Zeiten Werktag und Wochenende, Wochentage, Monate –
+  direkt änderbar. Eine Zeit wird übernommen, sobald du das Feld verlässt oder Enter drückst.
+  Dazu Knöpfe *Steckdose hinzufügen* und *Kalender, Rückmeldung, stündliches Senden*.
+
+Optionen:
+
+| Option | Bedeutung |
+|---|---|
+| `entity` | feste Gruppe (Soll-Sensor der Gruppe), dann ohne Dropdown |
+| `title` | eigener Titel |
+| `einstellungen: true` | Einstellungen aufgeklappt starten |
+
+## Mehrere Gruppen
+
+Jede Gruppe ist ein eigener Eintrag der Integration mit eigenem Zeitplan, eigener Betriebsart und eigenen Steckdosen:
+*Einstellungen → Geräte & Dienste → Hand Automatik Aus → Eintrag hinzufügen*. In der Karte erscheint sie sofort im Dropdown.
 
 ## Blueprint (ohne Installation)
 
@@ -123,6 +135,7 @@ MIT
 
 ## Änderungen
 
+- **1.5.0** – Karte mit Gruppen-Dropdown und aufklappbaren Einstellungen (Zeiten, Wochentage, Monate).
 - **1.4.1** – Fehlermeldung beim Neuladen der Gruppe behoben; veraltete Geräteverknüpfung entfernt.
 - **1.4.0** – Eigene Dashboard-Karte `custom:hand-auto-aus-card` (Wochen-Zeitleiste mit allen Steckdosen).
 - **1.3.0** – Gruppe mit mehreren Ausgängen („Ausgang hinzufügen“), je Ausgang eigenes Gerät mit Modus, Soll, Rückmeldung
