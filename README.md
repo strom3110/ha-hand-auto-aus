@@ -1,48 +1,67 @@
 # Hand / Automatik / Aus – Zeitschaltung für Home Assistant
 
-Integration (über HACS bzw. den Marketplace installierbar): ein Betriebsartenschalter **Hand Ein / Automatik / Aus / Manuell**
-für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …) und/oder eine **KNX-Gruppenadresse mit Rückmeldung**.
+Integration (über HACS bzw. den Marketplace installierbar): eine **Gruppe** mit gemeinsamem Zeitplan und
+Betriebsartenschalter **Hand Ein / Automatik / Aus / Manuell** schaltet **mehrere Ausgänge**. Jeder Ausgang ist eine Steckdose,
+ein Licht oder eine KNX-Gruppenadresse und hat **eigene Rückmeldung und eigenen Status**.
 
 [![Im Marketplace / HACS öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=strom3110&repository=ha-hand-auto-aus&category=integration)
 
+## Aufbau
+
+```
+Gruppe „Steckdosen Zeitplan“             ← Betriebsart, Zeiten, Wochentage, Monate, Kalender
+ ├─ Ausgang „Steckdose Fenster“  0/3/1   ← eigener Modus, Rückmeldung 0/3/3, eigener Status
+ ├─ Ausgang „Steckdose TV“       0/3/0   ← eigener Modus, Rückmeldung 0/3/2, eigener Status
+ └─ …
+```
+
 ## Funktionen
 
-| Betriebsart | Ausgang |
+**Betriebsart der Gruppe**
+
+| Betriebsart | Ausgänge im Modus „Wie Gruppe“ |
 |---|---|
 | **Hand Ein** | dauerhaft EIN |
-| **Automatik** | EIN/AUS nach Wochenplan, z. B. 05:00–08:00 und 16:00–23:00 |
+| **Automatik** | EIN/AUS nach Zeitplan |
 | **Aus** | dauerhaft AUS |
-| **Manuell** | HA schaltet nicht. Bedienung nur am Gerät bzw. KNX-Taster, kein stündliches Senden |
+| **Manuell** | HA schaltet nicht – Bedienung nur am Gerät bzw. KNX-Taster, kein stündliches Senden |
 
-- **Schaltzeiten direkt in der Integration:** je zwei Zeitfenster für **Werktag (Mo–Fr)** und **Wochenende (Sa, So)**,
-  auch über Mitternacht (ein Fenster gehört zu dem Tag, an dem es beginnt). Ist Ein gleich Aus, ist das Fenster abgeschaltet.
-  Alles direkt im Dashboard änderbar, kein Helfer nötig.
-- **Wochenkalender:** je ein Schalter Montag bis Sonntag.
-- **Monatskalender:** je ein Schalter Januar bis Dezember.
-- Wahlweise statt der eigenen Zeiten ein vorhandener **Zeitplan-Helfer** (grafischer Wocheneditor mit Zeiten je Tag).
-- **Kalender (optional):** Ein HA-Kalender (z. B. lokaler Kalender „Urlaub“) sperrt die Automatik oder gibt sie frei.
-- **Ausgang Entität:** `switch`, `light`, `input_boolean`, `fan`.
-- **Ausgang KNX:** eine oder mehrere Gruppenadressen (DPT 1 über `knx.send`), optional mit Rückmeldung:
-  - prüft nach dem Senden die Rückmeldung und sendet bei Abweichung erneut (Anzahl einstellbar)
-  - meldet eine fehlende Rückmeldung als Benachrichtigung und über die Entität „Rückmeldung Störung“
-  - **stündliches Senden**, für Hand Ein, Automatik und Aus getrennt einstellbar (Minute wählbar)
-- Die Betriebsart bleibt über Neustarts erhalten. 30 s nach dem Start wird der Sollzustand neu gesetzt.
+**Modus je Ausgang:** *Wie Gruppe* (Standard) oder fest *Hand Ein / Automatik / Aus / Manuell*. So kann z. B. eine
+Steckdose dauerhaft aus bleiben, während die anderen dem Zeitplan folgen.
 
-### Entitäten je Ausgang
+**Zeitplan der Gruppe**
+- je zwei Zeitfenster für **Werktag (Mo–Fr)** und **Wochenende (Sa, So)**, auch über Mitternacht (ein Fenster gehört
+  zu dem Tag, an dem es beginnt). Ist Ein gleich Aus, ist das Fenster abgeschaltet.
+- **Wochentage** Montag bis Sonntag und **Monate** Januar bis Dezember als Schalter.
+- **Kalender (optional):** z. B. ein lokaler Kalender „Urlaub“ sperrt die Automatik oder gibt sie frei.
+- Wahlweise statt der eigenen Zeiten ein vorhandener **Zeitplan-Helfer**.
 
-| Entität | Bedeutung |
+**Ausgänge**
+- KNX: eine oder mehrere Gruppenadressen (DPT 1 über `knx.send`) und/oder Entitäten (`switch`, `light`, `input_boolean`, `fan`).
+- **Rückmeldung je Ausgang:** nach dem Senden wird die Statusadresse geprüft, bei Abweichung erneut gesendet; bleibt sie aus,
+  meldet der Ausgang eine Störung (und auf Wunsch eine Benachrichtigung). Die Gruppe zeigt, ob irgendein Ausgang gestört ist.
+- **Stündliches Senden** (KNX) je Betriebsart einstellbar, Minute wählbar.
+- Nach einem Neustart wird der Sollzustand nach 30 s neu gesetzt; Betriebsarten, Zeiten usw. bleiben erhalten.
+
+### Entitäten
+
+| Gruppe | Bedeutung |
 |---|---|
-| `select.<name>_betriebsart` | Hand Ein / Automatik / Aus / Manuell |
-| `binary_sensor.<name>_ausgang_soll` | Sollzustand. Attribute: Grund, nächster Wechsel, zuletzt gesendet, Rückmeldung |
-| `binary_sensor.<name>_ruckmeldung_storung` | nur mit KNX-Rückmeldung: Störung, wenn die Rückmeldung nicht kommt |
-| `time.<name>_zeit_1_ein` … `time.<name>_zeit_2_aus` | Schaltzeiten Werktag (ohne Zeitplan-Helfer) |
-| `time.<name>_wochenende_zeit_1_ein` … `_wochenende_zeit_2_aus` | Schaltzeiten Wochenende (ohne Zeitplan-Helfer) |
-| `switch.<name>_montag` … `switch.<name>_sonntag` | Wochentage (ohne Zeitplan-Helfer) |
-| `switch.<name>_januar` … `switch.<name>_dezember` | Monate |
+| `select.<gruppe>_betriebsart` | Hand Ein / Automatik / Aus / Manuell |
+| `binary_sensor.<gruppe>_ausgang_soll` bzw. `…_gruppe_soll` | Soll der Gruppe, Zeitplan-Grund, nächster Wechsel |
+| `binary_sensor.<gruppe>_ruckmeldung_storung` | irgendein Ausgang gestört (Attribut: welche) |
+| `time.<gruppe>_zeit_…`, `time.<gruppe>_wochenende_zeit_…` | Schaltzeiten Werktag / Wochenende |
+| `switch.<gruppe>_montag` … `_sonntag`, `_januar` … `_dezember` | Wochentage, Monate |
+
+| Je Ausgang (eigenes Gerät) | Bedeutung |
+|---|---|
+| `select.<ausgang>_modus` | Wie Gruppe / Hand Ein / Automatik / Aus / Manuell |
+| `binary_sensor.<ausgang>_soll` | Sollzustand; Attribute: Grund, wirksame Betriebsart, Rückmeldung, zuletzt gesendet |
+| `binary_sensor.<ausgang>_storung` | Rückmeldung fehlt (nur mit Rückmeldung) |
 
 ## Voraussetzungen
 
-- Home Assistant 2025.1 oder neuer
+- Home Assistant 2025.6 oder neuer
 - Für KNX: die KNX-Integration ist eingerichtet
 
 ## Installation
@@ -57,40 +76,55 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 
 ## Einrichtung
 
-1. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hand Automatik Aus“*:
-   Name und Ausgang wählen (Entität und/oder KNX-Adresse und Rückmeldung). Den Zeitplan-Helfer leer lassen.
-2. Zeiten, Wochentage und Monate an den neuen Entitäten einstellen (Standard: 05:30–09:00 und 16:00–22:30 an Werktagen und am Wochenende, alle Monate).
-3. Unter **Konfigurieren** stellst du Kalender, Rückmeldeprüfung und das stündliche Senden ein.
+1. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hand Automatik Aus“*: Name der Gruppe eingeben
+   (Zeitplan-Helfer leer lassen).
+2. An der Integration **„Ausgang hinzufügen“**: Name, KNX-Adresse, Rückmeldung (und/oder Entitäten). Für jede Steckdose wiederholen.
+3. Zeiten, Wochentage und Monate an den Entitäten der Gruppe einstellen.
+4. Unter **Konfigurieren** (Gruppe): Kalender, Rückmeldeprüfung, stündliches Senden.
 
-Für jeden weiteren Ausgang fügst du die Integration erneut hinzu.
+Einen Ausgang ändern oder löschen: an der Integration beim Ausgang ⋮ → *Neu konfigurieren* bzw. *Löschen*.
 
 ## Dashboard-Beispiel
+
+Je Ausgang eine Kachel-Gruppe:
 
 ```yaml
 type: grid
 cards:
+  - type: heading
+    heading: Steckdose TV
+    heading_style: subtitle
   - type: tile
-    entity: select.steckdose_fenster_betriebsart
-    name: Betriebsart
-    grid_options:
-      columns: full
-    features:
-      - type: select-options
+    entity: select.steckdose_tv_modus
+    name: Modus
+    features: [{ type: select-options }]
+    grid_options: { columns: full }
   - type: tile
-    entity: switch.wohnzimmer_steckdose_fenster
-    name: Ausgang
-    grid_options:
-      columns: 6
+    entity: switch.wohnzimmer_steckdose_tv      # Rückmeldung
+    name: Ist
+    grid_options: { columns: 4 }
   - type: tile
-    entity: time.steckdose_fenster_zeit_1_ein
-    name: Zeit 1 Ein
-    grid_options:
-      columns: 6
+    entity: binary_sensor.steckdose_tv_soll
+    name: Soll
+    grid_options: { columns: 4 }
   - type: tile
-    entity: time.steckdose_fenster_zeit_1_aus
-    name: Zeit 1 Aus
-    grid_options:
-      columns: 6
+    entity: binary_sensor.steckdose_tv_storung
+    name: Störung
+    grid_options: { columns: 4 }
+```
+
+Übersicht aller Ausgänge (passt sich automatisch an):
+
+```yaml
+type: markdown
+content: >
+  | Ausgang | Modus | Soll | Ist | |
+  |---|---|---|---|---|
+  {% for e in integration_entities('hand_auto_aus') | select('match', 'binary_sensor\\..*_soll$')
+     | reject('in', integration_entities('hand_auto_aus') | select('match', '.*gruppe_soll$') | list) %}
+  {%- set a = states[e].attributes %}{% if a.ausgang %}
+  | {{ a.ausgang }} | {{ a.wirksame_betriebsart }} | {{ 'EIN' if is_state(e,'on') else 'AUS' }} | {{ a.rueckmeldung or '–' }} | {{ '⚠️' if a.stoerung else '' }} |
+  {%- endif %}{% endfor %}
 ```
 
 ## Blueprint (ohne Installation)
@@ -111,6 +145,8 @@ MIT
 
 ## Änderungen
 
+- **1.3.0** – Gruppe mit mehreren Ausgängen („Ausgang hinzufügen“), je Ausgang eigenes Gerät mit Modus, Soll, Rückmeldung
+  und Störung. Bestehende Einträge werden automatisch umgestellt: der bisherige Ausgang wird der erste Ausgang der Gruppe.
 - **1.2.0** – Schaltzeiten getrennt für Werktag und Wochenende. Beim Update übernimmt das Wochenende die bisherigen Zeiten.
 - **1.1.0** – Schaltzeiten, Wochentage und Monate als eigene Entitäten. Zeitplan-Helfer nur noch optional.
 - **1.0.0** – Erste Version.

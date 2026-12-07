@@ -1,14 +1,15 @@
-"""Schaltlogik: Hand Ein / Automatik / Aus / Manuell."""
+"""Schaltlogik: Gruppe (Zeitplan, Hauptbetriebsart) mit mehreren Ausgängen."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime, time, timedelta
 import logging
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, STATE_ON
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import CONF_NAME, EVENT_HOMEASSISTANT_STARTED, STATE_ON
 from homeassistant.core import (
     CALLBACK_TYPE,
     Event,
@@ -43,17 +44,20 @@ from .const import (
     DEFAULT_TIMES,
     DEFAULTS,
     DOMAIN,
+    MODE_AUS,
+    MODE_AUTO,
+    MODE_GRUPPE,
+    MODE_HAND,
+    MODE_MANUELL,
+    MODES,
     MONTH_KEYS,
+    OUTPUT_MODES,
+    STARTUP_DELAY,
+    SUBENTRY_AUSGANG,
     WEEKDAY_KEYS,
     WEEKEND_PREFIX,
     WEEKEND_TIME_KEYS,
     WINDOWS,
-    MODE_AUS,
-    MODE_AUTO,
-    MODE_HAND,
-    MODE_MANUELL,
-    MODES,
-    STARTUP_DELAY,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,63 +78,12 @@ def _as_list(value: Any) -> list[str]:
     return list(value)
 
 
-class HandAutoAusController:
-    """Hält den Zustand eines Ausgangs und schaltet ihn."""
+class _Listeners:
+    """Einfache Listener-Liste für Entitäten."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        self.hass = hass
-        self.entry = entry
-        self.mode: str = MODE_AUTO
-        self.desired: bool | None = None
-        self.reason: str = ""
-        self.feedback_problem: bool = False
-        self.last_sent: datetime | None = None
+    def __init__(self) -> None:
         self._listeners: list[CALLBACK_TYPE] = []
-        self._unsubs: list[CALLBACK_TYPE] = []
-        self._fb_task: asyncio.Task | None = None
-        self._lock = asyncio.Lock()
-        self._last_applied: bool | None = None
-        # Eigene Schaltzeiten, Wochentage und Monate (von den Entitäten wiederhergestellt)
-        self.times: dict[str, time] = {
-            k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
-        }
-        self._restored_times: set[str] = set()
-        self.weekdays: dict[str, bool] = {k: True for k in WEEKDAY_KEYS}
-        opt_months = [str(m) for m in (entry.options.get(CONF_MONTHS) or DEFAULTS[CONF_MONTHS])]
-        self.months: dict[str, bool] = {
-            k: str(i + 1) in opt_months for i, k in enumerate(MONTH_KEYS)
-        }
 
-    # ------------------------------------------------------------------ Optionen
-    def opt(self, key: str) -> Any:
-        return self.entry.options.get(key, DEFAULTS.get(key))
-
-    @property
-    def schedule_entity(self) -> str | None:
-        return self.opt(CONF_SCHEDULE) or None
-
-    @property
-    def uses_own_times(self) -> bool:
-        return self.schedule_entity is None
-
-    @property
-    def output_entities(self) -> list[str]:
-        return _as_list(self.opt(CONF_OUTPUT_ENTITIES))
-
-    @property
-    def knx_addresses(self) -> list[str]:
-        return parse_knx_addresses(self.opt(CONF_KNX_ADDRESS))
-
-    @property
-    def feedback_entity(self) -> str | None:
-        fb = _as_list(self.opt(CONF_KNX_FEEDBACK))
-        return fb[0] if fb else None
-
-    @property
-    def calendars(self) -> list[str]:
-        return _as_list(self.opt(CONF_CALENDARS))
-
-    # ---------------------------------------------------------------- Listener
     @callback
     def async_add_listener(self, update_callback: CALLBACK_TYPE) -> CALLBACK_TYPE:
         self._listeners.append(update_callback)
@@ -147,252 +100,136 @@ class HandAutoAusController:
         for cb in list(self._listeners):
             cb()
 
-    # ------------------------------------------------------------------- Start
+
+# =============================================================================
+# Ausgang
+# =============================================================================
+class OutputController(_Listeners):
+    """Ein Ausgang (Steckdose) mit eigener Adresse, Rückmeldung und eigenem Modus."""
+
+    def __init__(self, group: HandAutoAusController, subentry: ConfigSubentry) -> None:
+        super().__init__()
+        self.group = group
+        self.hass = group.hass
+        self.subentry = subentry
+        self.own_mode: str = MODE_GRUPPE
+        self.desired: bool | None = None
+        self.reason: str = ""
+        self.feedback_problem: bool = False
+        self.last_sent: datetime | None = None
+        self._last_applied: bool | None = None
+        self._fb_task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+
+    # ------------------------------------------------------------- Konfiguration
+    @property
+    def subentry_id(self) -> str:
+        return self.subentry.subentry_id
+
+    @property
+    def name(self) -> str:
+        return self.subentry.data.get(CONF_NAME) or self.subentry.title
+
+    @property
+    def output_entities(self) -> list[str]:
+        return _as_list(self.subentry.data.get(CONF_OUTPUT_ENTITIES))
+
+    @property
+    def knx_addresses(self) -> list[str]:
+        return parse_knx_addresses(self.subentry.data.get(CONF_KNX_ADDRESS))
+
+    @property
+    def feedback_entity(self) -> str | None:
+        fb = _as_list(self.subentry.data.get(CONF_KNX_FEEDBACK))
+        return fb[0] if fb else None
+
+    @property
+    def feedback_state(self) -> str | None:
+        if not self.feedback_entity:
+            return None
+        state = self.hass.states.get(self.feedback_entity)
+        return state.state if state else None
+
+    # --------------------------------------------------------------------- Modus
+    @property
+    def effective_mode(self) -> str:
+        return self.group.mode if self.own_mode == MODE_GRUPPE else self.own_mode
+
     @callback
     def restore_mode(self, mode: str) -> None:
-        if mode in MODES:
-            self.mode = mode
+        if mode in OUTPUT_MODES:
+            self.own_mode = mode
 
-    async def async_start(self) -> None:
-        hass = self.hass
-        watch = [e for e in [self.schedule_entity, *self.calendars] if e]
-        if watch:
-            self._unsubs.append(
-                async_track_state_change_event(hass, watch, self._on_auto_input)
-            )
-        if self.feedback_entity:
-            self._unsubs.append(
-                async_track_state_change_event(
-                    hass, [self.feedback_entity], self._on_feedback
-                )
-            )
-        self._unsubs.append(
-            async_track_time_change(hass, self._on_new_day, hour=0, minute=0, second=10)
-        )
-        if self.uses_own_times:
-            self._unsubs.append(async_track_time_change(hass, self._on_tick, second=0))
-        self._unsubs.append(
-            async_track_time_change(
-                hass,
-                self._on_resend,
-                minute=int(self.opt(CONF_RESEND_MINUTE) or 0),
-                second=0,
-            )
-        )
+    async def async_set_mode(self, mode: str) -> None:
+        if mode not in OUTPUT_MODES:
+            raise ValueError(mode)
+        self.own_mode = mode
+        await self.async_apply("modus")
 
-        @callback
-        def _start_apply(_now: Any = None) -> None:
-            self.entry.async_create_task(
-                self.hass, self.async_apply("start"), f"{DOMAIN}_start"
-            )
-
-        if hass.is_running:
-            # Neu geladen (z. B. nach Optionsänderung): sofort Sollzustand setzen
-            _start_apply()
+    def compute(self) -> bool | None:
+        mode = self.effective_mode
+        suffix = " (Gruppe)" if self.own_mode == MODE_GRUPPE else ""
+        if mode == MODE_HAND:
+            self.desired, self.reason = True, "Hand Ein" + suffix
+        elif mode == MODE_AUS:
+            self.desired, self.reason = False, "Aus" + suffix
+        elif mode == MODE_AUTO:
+            self.desired, self.reason = self.group.auto_desired, self.group.auto_reason
         else:
-            @callback
-            def _on_started(_event: Event) -> None:
-                self._unsubs.append(async_call_later(hass, STARTUP_DELAY, _start_apply))
-
-            self._unsubs.append(
-                hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
-            )
-
-    async def async_stop(self) -> None:
-        for unsub in self._unsubs:
-            unsub()
-        self._unsubs.clear()
-        if self._fb_task and not self._fb_task.done():
-            self._fb_task.cancel()
-
-    # ------------------------------------------------------------- Ereignisse
-    @callback
-    def _on_auto_input(self, event: Event[EventStateChangedData]) -> None:
-        old, new = event.data["old_state"], event.data["new_state"]
-        if old is not None and new is not None and old.state == new.state:
-            return  # nur Attribute geändert
-        self._compute()
-        self._notify()
-        if self.mode == MODE_AUTO:
-            self.entry.async_create_task(
-                self.hass, self.async_apply("zeitplan"), f"{DOMAIN}_auto"
-            )
-
-    @callback
-    def _on_tick(self, _now: datetime) -> None:
-        """Minutentakt für eigene Schaltzeiten: nur bei Änderung schalten."""
-        self._settings_changed()
-
-    @callback
-    def _settings_changed(self) -> None:
-        self._compute()
-        self._notify()
-        if self.mode == MODE_AUTO and self.desired != self._last_applied:
-            self.entry.async_create_task(
-                self.hass, self.async_apply("einstellung"), f"{DOMAIN}_setting"
-            )
-
-    @callback
-    def set_time(self, key: str, value: time, apply: bool = True) -> None:
-        self.times[key] = value
-        if apply:
-            self._settings_changed()
-        else:
-            self._restored_times.add(key)
-
-    @callback
-    def finish_restore(self) -> None:
-        """Wochenendzeiten ohne gespeicherten Wert übernehmen die Werktagszeiten.
-
-        So behält ein Ausgang aus einer älteren Version nach dem Update seine
-        Schaltzeiten auch am Wochenende.
-        """
-        for key in WEEKEND_TIME_KEYS:
-            if key not in self._restored_times:
-                self.times[key] = self.times[key.removeprefix(WEEKEND_PREFIX)]
-        self._compute()
-        self._notify()
-
-    @callback
-    def set_weekday(self, key: str, value: bool, apply: bool = True) -> None:
-        self.weekdays[key] = value
-        if apply:
-            self._settings_changed()
-
-    @callback
-    def set_month(self, key: str, value: bool, apply: bool = True) -> None:
-        self.months[key] = value
-        if apply:
-            self._settings_changed()
-
-    @callback
-    def _on_feedback(self, event: Event[EventStateChangedData]) -> None:
-        self._notify()
-
-    @callback
-    def _on_new_day(self, _now: datetime) -> None:
-        self._compute()
-        self._notify()
-        if self.mode == MODE_AUTO:
-            self.entry.async_create_task(
-                self.hass, self.async_apply("tageswechsel"), f"{DOMAIN}_day"
-            )
-
-    @callback
-    def _on_resend(self, _now: datetime) -> None:
-        if not self.knx_addresses:
-            return
-        flags = {
-            MODE_HAND: self.opt(CONF_RESEND_HAND),
-            MODE_AUTO: self.opt(CONF_RESEND_AUTO),
-            MODE_AUS: self.opt(CONF_RESEND_AUS),
-        }
-        if flags.get(self.mode):
-            self.entry.async_create_task(
-                self.hass, self.async_apply("wiederholung", resend=True), f"{DOMAIN}_resend"
-            )
-
-    # ------------------------------------------------------------------ Logik
-    def _windows(self, weekday: int) -> list[tuple[time, time]]:
-        """Zeitfenster des Tages: Mo–Fr Werktag, Sa/So Wochenende."""
-        prefix = WEEKEND_PREFIX if weekday % 7 >= 5 else ""
-        return [(self.times[prefix + a], self.times[prefix + b]) for a, b in WINDOWS]
-
-    def _window_active(self, now: datetime) -> bool:
-        """Liegt 'now' in einem eigenen Zeitfenster eines aktiven Wochentags?
-
-        Ein Fenster über Mitternacht gehört zu dem Tag, an dem es beginnt.
-        """
-        t = now.time().replace(tzinfo=None)
-        wd = now.weekday()
-        day_ok = lambda d: self.weekdays[WEEKDAY_KEYS[d % 7]]  # noqa: E731
-        if day_ok(wd):
-            for on, off in self._windows(wd):
-                if on == off:
-                    continue  # Fenster deaktiviert
-                if (on < off and on <= t < off) or (on > off and t >= on):
-                    return True
-        prev = (wd - 1) % 7
-        if day_ok(prev):
-            for on, off in self._windows(prev):
-                if on > off and t < off:
-                    return True
-        return False
-
-    def _auto_desired(self, now: datetime | None = None) -> tuple[bool, str]:
-        hass = self.hass
-        now = now or dt_util.now()
-        if not self.months[MONTH_KEYS[now.month - 1]]:
-            return False, "Monat nicht aktiv"
-        cals = self.calendars
-        if cals:
-            active = any(hass.states.is_state(c, STATE_ON) for c in cals)
-            if self.opt(CONF_CALENDAR_LOGIC) == CAL_LOGIC_ONLY and not active:
-                return False, "kein Kalendertermin"
-            if self.opt(CONF_CALENDAR_LOGIC) != CAL_LOGIC_ONLY and active:
-                return False, "durch Kalender gesperrt"
-        if self.uses_own_times:
-            if self._window_active(now):
-                return True, "Schaltzeit aktiv"
-            return False, "außerhalb der Schaltzeit"
-        if hass.states.is_state(self.schedule_entity, STATE_ON):
-            return True, "Zeitplan aktiv"
-        return False, "außerhalb der Schaltzeit"
-
-    def _compute(self) -> bool | None:
-        if self.mode == MODE_HAND:
-            self.desired, self.reason = True, "Hand Ein"
-        elif self.mode == MODE_AUS:
-            self.desired, self.reason = False, "Aus"
-        elif self.mode == MODE_AUTO:
-            self.desired, self.reason = self._auto_desired()
-        else:
-            self.reason = "Manuell – HA schaltet nicht"
+            self.reason = "Manuell – HA schaltet nicht" + suffix
             return None
         return self.desired
 
-    async def async_set_mode(self, mode: str) -> None:
-        if mode not in MODES:
-            raise ValueError(mode)
-        self.mode = mode
-        await self.async_apply("modus")
+    @property
+    def needs_apply(self) -> bool:
+        """Automatik-Ausgang, dessen Sollzustand sich geändert hat."""
+        return self.effective_mode == MODE_AUTO and self.compute() != self._last_applied
 
+    @property
+    def resend_wanted(self) -> bool:
+        flags = {
+            MODE_HAND: self.group.opt(CONF_RESEND_HAND),
+            MODE_AUTO: self.group.opt(CONF_RESEND_AUTO),
+            MODE_AUS: self.group.opt(CONF_RESEND_AUS),
+        }
+        return bool(self.knx_addresses) and bool(flags.get(self.effective_mode))
+
+    # ------------------------------------------------------------------ Schalten
     async def async_apply(self, trigger: str, resend: bool = False) -> None:
-        """Sollzustand berechnen und Ausgang schalten."""
         async with self._lock:
-            desired = self._compute()
+            desired = self.compute()
             self._notify()
+            self.group._notify()
             if desired is None:  # Manuell
                 return
             self._last_applied = desired
-            _LOGGER.debug("%s: %s -> %s (%s)", self.entry.title, trigger, desired, self.reason)
+            _LOGGER.debug("%s: %s -> %s (%s)", self.name, trigger, desired, self.reason)
 
             if not resend and self.output_entities:
-                service = "turn_on" if desired else "turn_off"
                 try:
                     await self.hass.services.async_call(
                         "homeassistant",
-                        service,
+                        "turn_on" if desired else "turn_off",
                         {"entity_id": self.output_entities},
                         blocking=True,
                     )
                 except Exception:  # noqa: BLE001
-                    _LOGGER.exception("%s: Schalten der Entitäten fehlgeschlagen", self.entry.title)
+                    _LOGGER.exception("%s: Schalten der Entitäten fehlgeschlagen", self.name)
 
             addresses = self.knx_addresses
             if addresses:
                 if self._fb_task and not self._fb_task.done():
                     self._fb_task.cancel()
                 if await self._knx_send(addresses, desired):
-                    self._fb_task = self.entry.async_create_background_task(
+                    self._fb_task = self.group.entry.async_create_background_task(
                         self.hass,
                         self._check_feedback(addresses, desired),
-                        f"{DOMAIN}_feedback",
+                        f"{DOMAIN}_feedback_{self.subentry_id}",
                     )
 
     async def _knx_send(self, addresses: list[str], desired: bool) -> bool:
         if not self.hass.services.has_service("knx", "send"):
-            _LOGGER.warning("%s: KNX-Integration nicht verfügbar", self.entry.title)
+            _LOGGER.warning("%s: KNX-Integration nicht verfügbar", self.name)
             return False
         try:
             await self.hass.services.async_call(
@@ -402,7 +239,7 @@ class HandAutoAusController:
                 blocking=True,
             )
         except Exception:  # noqa: BLE001
-            _LOGGER.exception("%s: knx.send fehlgeschlagen", self.entry.title)
+            _LOGGER.exception("%s: knx.send fehlgeschlagen", self.name)
             return False
         self.last_sent = dt_util.now()
         self._notify()
@@ -429,47 +266,314 @@ class HandAutoAusController:
         finally:
             unsub()
 
+    @callback
+    def _set_problem(self, value: bool) -> None:
+        if self.feedback_problem != value:
+            self.feedback_problem = value
+            self._notify()
+            self.group._notify()
+
     async def _check_feedback(self, addresses: list[str], desired: bool) -> None:
         fb = self.feedback_entity
-        if not fb or not self.opt(CONF_CHECK_FEEDBACK):
+        if not fb or not self.group.opt(CONF_CHECK_FEEDBACK):
             return
         target = STATE_ON if desired else "off"
-        wait = float(self.opt(CONF_FEEDBACK_WAIT) or 5)
-        retries = int(self.opt(CONF_FEEDBACK_RETRIES) or 0)
-        notification_id = f"{DOMAIN}_{self.entry.entry_id}"
+        wait = float(self.group.opt(CONF_FEEDBACK_WAIT) or 5)
+        retries = int(self.group.opt(CONF_FEEDBACK_RETRIES) or 0)
+        notification_id = f"{DOMAIN}_{self.subentry_id}"
 
         for attempt in range(retries + 1):
             if await self._wait_for_state(fb, target, wait):
                 if self.feedback_problem:
-                    self.feedback_problem = False
-                    self._notify()
+                    self._set_problem(False)
                     await self.hass.services.async_call(
                         "persistent_notification", "dismiss",
                         {"notification_id": notification_id},
                     )
                 return
             if attempt < retries:
-                _LOGGER.info("%s: Rückmeldung fehlt, sende erneut", self.entry.title)
+                _LOGGER.info("%s: Rückmeldung fehlt, sende erneut", self.name)
                 await self._knx_send(addresses, desired)
 
-        self.feedback_problem = True
-        self._notify()
+        self._set_problem(True)
         state = self.hass.states.get(fb)
-        _LOGGER.warning("%s: Rückmeldung %s blieb %s", self.entry.title, fb, state and state.state)
-        if self.opt(CONF_NOTIFY):
+        _LOGGER.warning("%s: Rückmeldung %s blieb %s", self.name, fb, state and state.state)
+        if self.group.opt(CONF_NOTIFY):
             await self.hass.services.async_call(
                 "persistent_notification",
                 "create",
                 {
                     "title": "KNX-Rückmeldung fehlt",
                     "message": (
-                        f"{self.entry.title}: Soll {'EIN' if desired else 'AUS'} an "
-                        f"{', '.join(addresses)}, Rückmeldung {fb} = "
-                        f"{state.state if state else 'unbekannt'}."
+                        f"{self.group.entry.title} / {self.name}: Soll "
+                        f"{'EIN' if desired else 'AUS'} an {', '.join(addresses)}, "
+                        f"Rückmeldung {fb} = {state.state if state else 'unbekannt'}."
                     ),
                     "notification_id": notification_id,
                 },
             )
+
+    @callback
+    def stop(self) -> None:
+        if self._fb_task and not self._fb_task.done():
+            self._fb_task.cancel()
+
+
+# =============================================================================
+# Gruppe
+# =============================================================================
+class HandAutoAusController(_Listeners):
+    """Gruppe: gemeinsamer Zeitplan und Hauptbetriebsart für alle Ausgänge."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        super().__init__()
+        self.hass = hass
+        self.entry = entry
+        self.mode: str = MODE_AUTO
+        self.auto_desired: bool = False
+        self.auto_reason: str = ""
+        self.desired: bool | None = None
+        self.reason: str = ""
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self.times: dict[str, time] = {
+            k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
+        }
+        self._restored_times: set[str] = set()
+        self.weekdays: dict[str, bool] = {k: True for k in WEEKDAY_KEYS}
+        opt_months = [str(m) for m in (entry.options.get(CONF_MONTHS) or DEFAULTS[CONF_MONTHS])]
+        self.months: dict[str, bool] = {
+            k: str(i + 1) in opt_months for i, k in enumerate(MONTH_KEYS)
+        }
+        self.outputs: dict[str, OutputController] = {
+            sid: OutputController(self, sub)
+            for sid, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_AUSGANG
+        }
+
+    # ------------------------------------------------------------------ Optionen
+    def opt(self, key: str) -> Any:
+        return self.entry.options.get(key, DEFAULTS.get(key))
+
+    @property
+    def schedule_entity(self) -> str | None:
+        return self.opt(CONF_SCHEDULE) or None
+
+    @property
+    def uses_own_times(self) -> bool:
+        return self.schedule_entity is None
+
+    @property
+    def calendars(self) -> list[str]:
+        return _as_list(self.opt(CONF_CALENDARS))
+
+    @property
+    def has_feedback(self) -> bool:
+        return any(o.feedback_entity for o in self.outputs.values())
+
+    @property
+    def feedback_problem(self) -> bool:
+        return any(o.feedback_problem for o in self.outputs.values())
+
+    @property
+    def problem_outputs(self) -> list[str]:
+        return [o.name for o in self.outputs.values() if o.feedback_problem]
+
+    # ------------------------------------------------------------------- Start
+    @callback
+    def restore_mode(self, mode: str) -> None:
+        if mode in MODES:
+            self.mode = mode
+
+    @callback
+    def set_time(self, key: str, value: time, apply: bool = True) -> None:
+        self.times[key] = value
+        if apply:
+            self._settings_changed()
+        else:
+            self._restored_times.add(key)
+
+    @callback
+    def set_weekday(self, key: str, value: bool, apply: bool = True) -> None:
+        self.weekdays[key] = value
+        if apply:
+            self._settings_changed()
+
+    @callback
+    def set_month(self, key: str, value: bool, apply: bool = True) -> None:
+        self.months[key] = value
+        if apply:
+            self._settings_changed()
+
+    @callback
+    def finish_restore(self) -> None:
+        """Wochenendzeiten ohne gespeicherten Wert übernehmen die Werktagszeiten."""
+        for key in WEEKEND_TIME_KEYS:
+            if key not in self._restored_times:
+                self.times[key] = self.times[key.removeprefix(WEEKEND_PREFIX)]
+        self._compute()
+        for out in self.outputs.values():
+            out.compute()
+            out._notify()
+        self._notify()
+
+    async def async_start(self) -> None:
+        hass = self.hass
+        watch = [e for e in [self.schedule_entity, *self.calendars] if e]
+        if watch:
+            self._unsubs.append(async_track_state_change_event(hass, watch, self._on_auto_input))
+        for out in self.outputs.values():
+            if out.feedback_entity:
+                self._unsubs.append(
+                    async_track_state_change_event(
+                        hass, [out.feedback_entity], self._feedback_cb(out)
+                    )
+                )
+        self._unsubs.append(
+            async_track_time_change(hass, self._on_new_day, hour=0, minute=0, second=10)
+        )
+        if self.uses_own_times:
+            self._unsubs.append(async_track_time_change(hass, self._on_tick, second=0))
+        self._unsubs.append(
+            async_track_time_change(
+                hass, self._on_resend, minute=int(self.opt(CONF_RESEND_MINUTE) or 0), second=0
+            )
+        )
+
+        @callback
+        def _start_apply(_now: Any = None) -> None:
+            self._compute()
+            for out in self.outputs.values():
+                self._schedule(out, "start")
+
+        if hass.is_running:
+            _start_apply()
+        else:
+            @callback
+            def _on_started(_event: Event) -> None:
+                self._unsubs.append(async_call_later(hass, STARTUP_DELAY, _start_apply))
+
+            self._unsubs.append(
+                hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
+            )
+
+    async def async_stop(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        for out in self.outputs.values():
+            out.stop()
+
+    @callback
+    def _schedule(self, out: OutputController, trigger: str, resend: bool = False) -> None:
+        self.entry.async_create_task(
+            self.hass, out.async_apply(trigger, resend), f"{DOMAIN}_{trigger}_{out.subentry_id}"
+        )
+
+    # ------------------------------------------------------------- Ereignisse
+    def _feedback_cb(self, out: OutputController) -> Callable[[Event], None]:
+        @callback
+        def _cb(_event: Event) -> None:
+            out._notify()
+            self._notify()
+
+        return _cb
+
+    @callback
+    def _on_auto_input(self, event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if old is not None and new is not None and old.state == new.state:
+            return  # nur Attribute geändert
+        self._settings_changed()
+
+    @callback
+    def _on_tick(self, _now: datetime) -> None:
+        self._settings_changed()
+
+    @callback
+    def _on_new_day(self, _now: datetime) -> None:
+        self._settings_changed()
+
+    @callback
+    def _settings_changed(self) -> None:
+        """Zeitplan neu bewerten; nur Automatik-Ausgänge mit geändertem Soll schalten."""
+        self._compute()
+        self._notify()
+        for out in self.outputs.values():
+            if out.needs_apply:
+                self._schedule(out, "zeitplan")
+            else:
+                out._notify()
+
+    @callback
+    def _on_resend(self, _now: datetime) -> None:
+        for out in self.outputs.values():
+            if out.resend_wanted:
+                self._schedule(out, "wiederholung", resend=True)
+
+    async def async_set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(mode)
+        self.mode = mode
+        self._compute()
+        self._notify()
+        await asyncio.gather(
+            *(o.async_apply("gruppenmodus") for o in self.outputs.values() if o.own_mode == MODE_GRUPPE)
+        )
+
+    # ------------------------------------------------------------------ Logik
+    def _windows(self, weekday: int) -> list[tuple[time, time]]:
+        """Zeitfenster des Tages: Mo–Fr Werktag, Sa/So Wochenende."""
+        prefix = WEEKEND_PREFIX if weekday % 7 >= 5 else ""
+        return [(self.times[prefix + a], self.times[prefix + b]) for a, b in WINDOWS]
+
+    def _window_active(self, now: datetime) -> bool:
+        """Liegt 'now' in einem Zeitfenster? Fenster über Mitternacht gehören zum Starttag."""
+        t = now.time().replace(tzinfo=None)
+        wd = now.weekday()
+        day_ok = lambda d: self.weekdays[WEEKDAY_KEYS[d % 7]]  # noqa: E731
+        if day_ok(wd):
+            for on, off in self._windows(wd):
+                if on == off:
+                    continue
+                if (on < off and on <= t < off) or (on > off and t >= on):
+                    return True
+        prev = (wd - 1) % 7
+        if day_ok(prev):
+            for on, off in self._windows(prev):
+                if on > off and t < off:
+                    return True
+        return False
+
+    def _auto_at(self, now: datetime | None = None) -> tuple[bool, str]:
+        hass = self.hass
+        now = now or dt_util.now()
+        if not self.months[MONTH_KEYS[now.month - 1]]:
+            return False, "Monat nicht aktiv"
+        cals = self.calendars
+        if cals:
+            active = any(hass.states.is_state(c, STATE_ON) for c in cals)
+            if self.opt(CONF_CALENDAR_LOGIC) == CAL_LOGIC_ONLY and not active:
+                return False, "kein Kalendertermin"
+            if self.opt(CONF_CALENDAR_LOGIC) != CAL_LOGIC_ONLY and active:
+                return False, "durch Kalender gesperrt"
+        if self.uses_own_times:
+            if self._window_active(now):
+                return True, "Schaltzeit aktiv"
+            return False, "außerhalb der Schaltzeit"
+        if hass.states.is_state(self.schedule_entity, STATE_ON):
+            return True, "Zeitplan aktiv"
+        return False, "außerhalb der Schaltzeit"
+
+    def _compute(self) -> None:
+        self.auto_desired, self.auto_reason = self._auto_at()
+        if self.mode == MODE_HAND:
+            self.desired, self.reason = True, "Hand Ein"
+        elif self.mode == MODE_AUS:
+            self.desired, self.reason = False, "Aus"
+        elif self.mode == MODE_AUTO:
+            self.desired, self.reason = self.auto_desired, self.auto_reason
+        else:
+            self.desired, self.reason = None, "Manuell – HA schaltet nicht"
 
     # --------------------------------------------------------------- Anzeige
     @property
@@ -479,7 +583,7 @@ class HandAutoAusController:
             state = self.hass.states.get(self.schedule_entity)
             return state.attributes.get("next_event") if state else None
         now = dt_util.now().replace(second=0, microsecond=0)
-        current, _ = self._auto_desired(now)
+        current, _ = self._auto_at(now)
         candidates: set[datetime] = set()
         for day in range(9):
             date = (now + timedelta(days=day)).date()
@@ -491,13 +595,6 @@ class HandAutoAusController:
                     )
                 )
         for cand in sorted(c for c in candidates if c > now):
-            if self._auto_desired(cand)[0] != current:
+            if self._auto_at(cand)[0] != current:
                 return cand.isoformat()
         return None
-
-    @property
-    def feedback_state(self) -> str | None:
-        if not self.feedback_entity:
-            return None
-        state = self.hass.states.get(self.feedback_entity)
-        return state.state if state else None

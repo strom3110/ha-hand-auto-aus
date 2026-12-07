@@ -2,37 +2,25 @@
   "config": {
     "step": {
       "user": {
-        "title": "Hand / Automatik / Aus",
-        "description": "Neuen Ausgang anlegen. Schaltzeiten, Wochentage und Monate stellst du danach direkt an den Entitäten ein, Kalender und stündliches Senden unter „Konfigurieren“.",
+        "title": "Gruppe mit gemeinsamem Zeitplan",
+        "description": "Lege eine Gruppe an, z. B. „Steckdosen Wohnzimmer“. Steckdosen fügst du danach an der Integration über „Ausgang hinzufügen“ hinzu. Zeiten, Wochentage und Monate stellst du an den Entitäten der Gruppe ein.",
         "data": {
           "name": "Name",
-          "schedule_entity": "Zeitplan-Helfer (optional)",
-          "output_entities": "Zu schaltende Entitäten",
-          "knx_address": "KNX-Gruppenadresse(n) Schalten",
-          "knx_feedback": "KNX-Rückmeldung (Entität)"
+          "schedule_entity": "Zeitplan-Helfer (optional)"
         },
         "data_description": {
-          "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll.",
-          "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
-          "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
-          "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor."
+          "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll."
         }
       }
     },
-    "error": {
-      "no_output": "Bitte mindestens eine Entität oder eine KNX-Adresse angeben.",
-      "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
-    }
+    "error": {}
   },
   "options": {
     "step": {
       "init": {
-        "title": "Einstellungen",
+        "title": "Einstellungen der Gruppe",
         "data": {
           "schedule_entity": "Zeitplan-Helfer (optional)",
-          "output_entities": "Zu schaltende Entitäten",
-          "knx_address": "KNX-Gruppenadresse(n) Schalten",
-          "knx_feedback": "KNX-Rückmeldung (Entität)",
           "calendars": "Kalender (optional)",
           "calendar_logic": "Kalender-Logik",
           "check_feedback": "Rückmeldung prüfen und bei Abweichung erneut senden",
@@ -46,17 +34,11 @@
         },
         "data_description": {
           "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll.",
-          "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
-          "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
-          "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor.",
           "calendars": "z. B. lokaler Kalender „Urlaub“.",
           "resend_minute": "Bei mehreren Ausgängen verschiedene Minuten wählen."
-        }
+        },
+        "description": "Gilt für alle Ausgänge der Gruppe. Ausgänge selbst änderst du an der Integration unter dem jeweiligen Ausgang."
       }
-    },
-    "error": {
-      "no_output": "Bitte mindestens eine Entität oder eine KNX-Adresse angeben.",
-      "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
     }
   },
   "selector": {
@@ -77,14 +59,30 @@
           "aus": "Aus",
           "manuell": "Manuell"
         }
+      },
+      "modus": {
+        "name": "Modus",
+        "state": {
+          "gruppe": "Wie Gruppe",
+          "hand": "Hand Ein",
+          "auto": "Automatik",
+          "aus": "Aus",
+          "manuell": "Manuell"
+        }
       }
     },
     "binary_sensor": {
       "soll": {
-        "name": "Ausgang Soll"
+        "name": "Gruppe Soll"
       },
       "rueckmeldung_stoerung": {
         "name": "Rückmeldung Störung"
+      },
+      "ausgang_soll": {
+        "name": "Soll"
+      },
+      "ausgang_stoerung": {
+        "name": "Störung"
       }
     },
     "time": {
@@ -170,6 +168,52 @@
       },
       "dezember": {
         "name": "Dezember"
+      }
+    }
+  },
+  "config_subentries": {
+    "ausgang": {
+      "initiate_flow": {
+        "user": "Ausgang hinzufügen"
+      },
+      "entry_type": "Ausgang",
+      "step": {
+        "user": {
+          "title": "Ausgang hinzufügen",
+          "description": "Eine Steckdose (oder ein anderer Ausgang) mit eigener Adresse und eigener Rückmeldung. Sie folgt dem Zeitplan der Gruppe.",
+          "data": {
+            "name": "Name",
+            "knx_address": "KNX-Gruppenadresse(n) Schalten",
+            "knx_feedback": "KNX-Rückmeldung (Statusadresse)",
+            "output_entities": "Zu schaltende Entitäten (optional)"
+          },
+          "data_description": {
+            "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
+            "knx_feedback": "KNX-Entität auf der Statusadresse dieses Ausgangs, z. B. switch mit state_address oder binary_sensor.",
+            "output_entities": "Statt oder zusätzlich zu KNX: Schalter, Licht, input_boolean, Lüfter."
+          }
+        },
+        "reconfigure": {
+          "title": "Ausgang ändern",
+          "data": {
+            "name": "Name",
+            "knx_address": "KNX-Gruppenadresse(n) Schalten",
+            "knx_feedback": "KNX-Rückmeldung (Statusadresse)",
+            "output_entities": "Zu schaltende Entitäten (optional)"
+          },
+          "data_description": {
+            "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
+            "knx_feedback": "KNX-Entität auf der Statusadresse dieses Ausgangs, z. B. switch mit state_address oder binary_sensor.",
+            "output_entities": "Statt oder zusätzlich zu KNX: Schalter, Licht, input_boolean, Lüfter."
+          }
+        }
+      },
+      "error": {
+        "no_output": "Bitte eine KNX-Adresse oder mindestens eine Entität angeben.",
+        "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
+      },
+      "abort": {
+        "reconfigure_successful": "Ausgang geändert."
       }
     }
   }

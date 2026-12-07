@@ -6,11 +6,11 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
-from .controller import HandAutoAusController
+from .controller import HandAutoAusController, OutputController
 
 
 class HandAutoAusEntity(Entity):
-    """Entität, die am Controller hängt."""
+    """Entität der Gruppe (Zeitplan, Hauptbetriebsart)."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -24,10 +24,35 @@ class HandAutoAusEntity(Entity):
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
             manufacturer="Hand Automatik Aus",
-            model="Zeitschaltung",
+            model="Gruppe / Zeitplan",
             entry_type=DeviceEntryType.SERVICE,
         )
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(self.controller.async_add_listener(self.async_write_ha_state))
+
+
+class AusgangEntity(Entity):
+    """Entität eines Ausgangs – eigenes Gerät je Ausgang."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, output: OutputController, key: str) -> None:
+        self.output = output
+        entry = output.group.entry
+        self._attr_unique_id = f"{output.subentry_id}_{key}"
+        self._attr_translation_key = key
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, output.subentry_id)},
+            name=output.name,
+            manufacturer="Hand Automatik Aus",
+            model="Ausgang",
+            entry_type=DeviceEntryType.SERVICE,
+            via_device=(DOMAIN, entry.entry_id),
+        )
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.output.async_add_listener(self.async_write_ha_state))

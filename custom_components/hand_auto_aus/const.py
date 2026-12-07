@@ -10,6 +10,11 @@ MODE_AUTO = "auto"
 MODE_AUS = "aus"
 MODE_MANUELL = "manuell"
 MODES = [MODE_HAND, MODE_AUTO, MODE_AUS, MODE_MANUELL]
+# Ausgang: zusätzlich "wie Gruppe"
+MODE_GRUPPE = "gruppe"
+OUTPUT_MODES = [MODE_GRUPPE, MODE_HAND, MODE_AUTO, MODE_AUS, MODE_MANUELL]
+
+SUBENTRY_AUSGANG = "ausgang"
 
 # Optionen
 CONF_SCHEDULE = "schedule_entity"

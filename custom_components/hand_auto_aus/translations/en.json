@@ -2,37 +2,25 @@
   "config": {
     "step": {
       "user": {
-        "title": "Manual / Automatic / Off",
-        "description": "Create a new output. Times, weekdays and months are set on the entities afterwards; calendars and hourly resend under \"Configure\".",
+        "title": "Group with shared schedule",
+        "description": "Create a group, e.g. \"Living room sockets\". Add sockets afterwards via \"Add output\" on the integration. Times, weekdays and months are set on the group's entities.",
         "data": {
           "name": "Name",
-          "schedule_entity": "Schedule helper (optional)",
-          "output_entities": "Entities to switch",
-          "knx_address": "KNX group address(es) for switching",
-          "knx_feedback": "KNX feedback (entity)"
+          "schedule_entity": "Schedule helper (optional)"
         },
         "data_description": {
-          "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper.",
-          "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
-          "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
-          "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor."
+          "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper."
         }
       }
     },
-    "error": {
-      "no_output": "Please enter at least one entity or one KNX address.",
-      "invalid_address": "Invalid KNX address (format 1/2/3)."
-    }
+    "error": {}
   },
   "options": {
     "step": {
       "init": {
-        "title": "Settings",
+        "title": "Group settings",
         "data": {
           "schedule_entity": "Schedule helper (optional)",
-          "output_entities": "Entities to switch",
-          "knx_address": "KNX group address(es) for switching",
-          "knx_feedback": "KNX feedback (entity)",
           "calendars": "Calendars (optional)",
           "calendar_logic": "Calendar logic",
           "check_feedback": "Check feedback and resend on mismatch",
@@ -46,17 +34,11 @@
         },
         "data_description": {
           "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper.",
-          "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
-          "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
-          "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor.",
           "calendars": "e.g. a local calendar \"Holiday\".",
           "resend_minute": "Use different minutes for several outputs."
-        }
+        },
+        "description": "Applies to all outputs of the group. Outputs themselves are edited on the integration page."
       }
-    },
-    "error": {
-      "no_output": "Please enter at least one entity or one KNX address.",
-      "invalid_address": "Invalid KNX address (format 1/2/3)."
     }
   },
   "selector": {
@@ -77,14 +59,30 @@
           "aus": "Off",
           "manuell": "Hands off"
         }
+      },
+      "modus": {
+        "name": "Mode",
+        "state": {
+          "gruppe": "Follow group",
+          "hand": "Manual on",
+          "auto": "Automatic",
+          "aus": "Off",
+          "manuell": "Hands off"
+        }
       }
     },
     "binary_sensor": {
       "soll": {
-        "name": "Output target"
+        "name": "Group target"
       },
       "rueckmeldung_stoerung": {
         "name": "Feedback fault"
+      },
+      "ausgang_soll": {
+        "name": "Target"
+      },
+      "ausgang_stoerung": {
+        "name": "Fault"
       }
     },
     "time": {
@@ -170,6 +168,52 @@
       },
       "dezember": {
         "name": "December"
+      }
+    }
+  },
+  "config_subentries": {
+    "ausgang": {
+      "initiate_flow": {
+        "user": "Add output"
+      },
+      "entry_type": "Output",
+      "step": {
+        "user": {
+          "title": "Add output",
+          "description": "A socket (or other output) with its own address and feedback. It follows the group's schedule.",
+          "data": {
+            "name": "Name",
+            "knx_address": "KNX group address(es) for switching",
+            "knx_feedback": "KNX feedback (status address)",
+            "output_entities": "Entities to switch (optional)"
+          },
+          "data_description": {
+            "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
+            "knx_feedback": "KNX entity on this output's status address.",
+            "output_entities": "Instead of or in addition to KNX: switch, light, input_boolean, fan."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit output",
+          "data": {
+            "name": "Name",
+            "knx_address": "KNX group address(es) for switching",
+            "knx_feedback": "KNX feedback (status address)",
+            "output_entities": "Entities to switch (optional)"
+          },
+          "data_description": {
+            "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
+            "knx_feedback": "KNX entity on this output's status address.",
+            "output_entities": "Instead of or in addition to KNX: switch, light, input_boolean, fan."
+          }
+        }
+      },
+      "error": {
+        "no_output": "Please enter a KNX address or at least one entity.",
+        "invalid_address": "Invalid KNX address (format 1/2/3)."
+      },
+      "abort": {
+        "reconfigure_successful": "Output updated."
       }
     }
   }

@@ -1,4 +1,4 @@
-"""Betriebsart-Auswahl: Hand Ein / Automatik / Aus / Manuell."""
+"""Betriebsart der Gruppe und Modus je Ausgang."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import HandAutoAusConfigEntry
-from .const import MODES
-from .entity import HandAutoAusEntity
+from .const import MODES, OUTPUT_MODES
+from .entity import AusgangEntity, HandAutoAusEntity
 
 
 async def async_setup_entry(
@@ -17,11 +17,14 @@ async def async_setup_entry(
     entry: HandAutoAusConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([BetriebsartSelect(entry.runtime_data)])
+    group = entry.runtime_data
+    async_add_entities([BetriebsartSelect(group)])
+    for out in group.outputs.values():
+        async_add_entities([AusgangModusSelect(out)], config_subentry_id=out.subentry_id)
 
 
 class BetriebsartSelect(HandAutoAusEntity, SelectEntity, RestoreEntity):
-    """Betriebsartenschalter."""
+    """Hauptbetriebsart der Gruppe."""
 
     _attr_options = MODES
     _attr_icon = "mdi:toggle-switch-variant"
@@ -31,8 +34,7 @@ class BetriebsartSelect(HandAutoAusEntity, SelectEntity, RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        last = await self.async_get_last_state()
-        if last is not None:
+        if (last := await self.async_get_last_state()) is not None:
             self.controller.restore_mode(last.state)
 
     @property
@@ -41,3 +43,25 @@ class BetriebsartSelect(HandAutoAusEntity, SelectEntity, RestoreEntity):
 
     async def async_select_option(self, option: str) -> None:
         await self.controller.async_set_mode(option)
+
+
+class AusgangModusSelect(AusgangEntity, SelectEntity, RestoreEntity):
+    """Modus eines Ausgangs: wie Gruppe oder eigene Betriebsart."""
+
+    _attr_options = OUTPUT_MODES
+    _attr_icon = "mdi:toggle-switch-outline"
+
+    def __init__(self, output) -> None:
+        super().__init__(output, "modus")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self.output.restore_mode(last.state)
+
+    @property
+    def current_option(self) -> str:
+        return self.output.own_mode
+
+    async def async_select_option(self, option: str) -> None:
+        await self.output.async_set_mode(option)
