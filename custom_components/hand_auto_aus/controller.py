@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, time, timedelta
 import logging
 from typing import Any
 
@@ -41,8 +40,12 @@ from .const import (
     CONF_RESEND_HAND,
     CONF_RESEND_MINUTE,
     CONF_SCHEDULE,
+    DEFAULT_TIMES,
     DEFAULTS,
     DOMAIN,
+    MONTH_KEYS,
+    WEEKDAY_KEYS,
+    WINDOWS,
     MODE_AUS,
     MODE_AUTO,
     MODE_HAND,
@@ -84,6 +87,16 @@ class HandAutoAusController:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._fb_task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
+        self._last_applied: bool | None = None
+        # Eigene Schaltzeiten, Wochentage und Monate (von den Entitäten wiederhergestellt)
+        self.times: dict[str, time] = {
+            k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
+        }
+        self.weekdays: dict[str, bool] = {k: True for k in WEEKDAY_KEYS}
+        opt_months = [str(m) for m in (entry.options.get(CONF_MONTHS) or DEFAULTS[CONF_MONTHS])]
+        self.months: dict[str, bool] = {
+            k: str(i + 1) in opt_months for i, k in enumerate(MONTH_KEYS)
+        }
 
     # ------------------------------------------------------------------ Optionen
     def opt(self, key: str) -> Any:
@@ -91,7 +104,11 @@ class HandAutoAusController:
 
     @property
     def schedule_entity(self) -> str | None:
-        return self.opt(CONF_SCHEDULE)
+        return self.opt(CONF_SCHEDULE) or None
+
+    @property
+    def uses_own_times(self) -> bool:
+        return self.schedule_entity is None
 
     @property
     def output_entities(self) -> list[str]:
@@ -149,6 +166,8 @@ class HandAutoAusController:
         self._unsubs.append(
             async_track_time_change(hass, self._on_new_day, hour=0, minute=0, second=10)
         )
+        if self.uses_own_times:
+            self._unsubs.append(async_track_time_change(hass, self._on_tick, second=0))
         self._unsubs.append(
             async_track_time_change(
                 hass,
@@ -197,6 +216,38 @@ class HandAutoAusController:
             )
 
     @callback
+    def _on_tick(self, _now: datetime) -> None:
+        """Minutentakt für eigene Schaltzeiten: nur bei Änderung schalten."""
+        self._settings_changed()
+
+    @callback
+    def _settings_changed(self) -> None:
+        self._compute()
+        self._notify()
+        if self.mode == MODE_AUTO and self.desired != self._last_applied:
+            self.entry.async_create_task(
+                self.hass, self.async_apply("einstellung"), f"{DOMAIN}_setting"
+            )
+
+    @callback
+    def set_time(self, key: str, value: time, apply: bool = True) -> None:
+        self.times[key] = value
+        if apply:
+            self._settings_changed()
+
+    @callback
+    def set_weekday(self, key: str, value: bool, apply: bool = True) -> None:
+        self.weekdays[key] = value
+        if apply:
+            self._settings_changed()
+
+    @callback
+    def set_month(self, key: str, value: bool, apply: bool = True) -> None:
+        self.months[key] = value
+        if apply:
+            self._settings_changed()
+
+    @callback
     def _on_feedback(self, event: Event[EventStateChangedData]) -> None:
         self._notify()
 
@@ -224,10 +275,29 @@ class HandAutoAusController:
             )
 
     # ------------------------------------------------------------------ Logik
-    def _auto_desired(self) -> tuple[bool, str]:
+    def _window_active(self, now: datetime) -> bool:
+        """Liegt 'now' in einem eigenen Zeitfenster eines aktiven Wochentags?"""
+        t = now.time().replace(tzinfo=None)
+        wd = now.weekday()
+        day_ok = lambda d: self.weekdays[WEEKDAY_KEYS[d % 7]]  # noqa: E731
+        for on_key, off_key in WINDOWS:
+            on, off = self.times[on_key], self.times[off_key]
+            if on == off:
+                continue  # Fenster deaktiviert
+            if on < off:
+                if on <= t < off and day_ok(wd):
+                    return True
+            else:  # über Mitternacht
+                if t >= on and day_ok(wd):
+                    return True
+                if t < off and day_ok(wd - 1):
+                    return True
+        return False
+
+    def _auto_desired(self, now: datetime | None = None) -> tuple[bool, str]:
         hass = self.hass
-        month_ok = str(dt_util.now().month) in [str(m) for m in self.opt(CONF_MONTHS)]
-        if not month_ok:
+        now = now or dt_util.now()
+        if not self.months[MONTH_KEYS[now.month - 1]]:
             return False, "Monat nicht aktiv"
         cals = self.calendars
         if cals:
@@ -236,7 +306,11 @@ class HandAutoAusController:
                 return False, "kein Kalendertermin"
             if self.opt(CONF_CALENDAR_LOGIC) != CAL_LOGIC_ONLY and active:
                 return False, "durch Kalender gesperrt"
-        if self.schedule_entity and hass.states.is_state(self.schedule_entity, STATE_ON):
+        if self.uses_own_times:
+            if self._window_active(now):
+                return True, "Schaltzeit aktiv"
+            return False, "außerhalb der Schaltzeit"
+        if hass.states.is_state(self.schedule_entity, STATE_ON):
             return True, "Zeitplan aktiv"
         return False, "außerhalb der Schaltzeit"
 
@@ -265,6 +339,7 @@ class HandAutoAusController:
             self._notify()
             if desired is None:  # Manuell
                 return
+            self._last_applied = desired
             _LOGGER.debug("%s: %s -> %s (%s)", self.entry.title, trigger, desired, self.reason)
 
             if not resend and self.output_entities:
@@ -374,10 +449,26 @@ class HandAutoAusController:
     # --------------------------------------------------------------- Anzeige
     @property
     def next_change(self) -> Any:
-        if not self.schedule_entity:
-            return None
-        state = self.hass.states.get(self.schedule_entity)
-        return state.attributes.get("next_event") if state else None
+        """Nächster Schaltwechsel im Automatikbetrieb (ohne Kalender-Prognose)."""
+        if not self.uses_own_times:
+            state = self.hass.states.get(self.schedule_entity)
+            return state.attributes.get("next_event") if state else None
+        now = dt_util.now().replace(second=0, microsecond=0)
+        current, _ = self._auto_desired(now)
+        candidates: set[datetime] = set()
+        for day in range(9):
+            date = (now + timedelta(days=day)).date()
+            candidates.add(dt_util.as_local(dt_util.start_of_local_day(date)))
+            for t in self.times.values():
+                candidates.add(
+                    dt_util.as_local(
+                        datetime.combine(date, t, tzinfo=dt_util.get_default_time_zone())
+                    )
+                )
+        for cand in sorted(c for c in candidates if c > now):
+            if self._auto_desired(cand)[0] != current:
+                return cand.isoformat()
+        return None
 
     @property
     def feedback_state(self) -> str | None:

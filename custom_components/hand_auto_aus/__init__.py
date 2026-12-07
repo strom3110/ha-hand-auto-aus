@@ -8,7 +8,12 @@ from homeassistant.core import HomeAssistant
 
 from .controller import HandAutoAusController
 
-PLATFORMS: list[Platform] = [Platform.SELECT, Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.SELECT,
+    Platform.BINARY_SENSOR,
+    Platform.TIME,
+    Platform.SWITCH,
+]
 
 type HandAutoAusConfigEntry = ConfigEntry[HandAutoAusController]
 

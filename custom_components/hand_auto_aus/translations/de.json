@@ -3,16 +3,16 @@
     "step": {
       "user": {
         "title": "Hand / Automatik / Aus",
-        "description": "Neuen Ausgang mit Betriebsartenschalter anlegen. Monate, Kalender und stündliches Senden stellst du danach unter „Konfigurieren“ ein.",
+        "description": "Neuen Ausgang anlegen. Schaltzeiten, Wochentage und Monate stellst du danach direkt an den Entitäten ein, Kalender und stündliches Senden unter „Konfigurieren“.",
         "data": {
           "name": "Name",
-          "schedule_entity": "Wochenplan (Zeitplan-Helfer)",
+          "schedule_entity": "Zeitplan-Helfer (optional)",
           "output_entities": "Zu schaltende Entitäten",
           "knx_address": "KNX-Gruppenadresse(n) Schalten",
           "knx_feedback": "KNX-Rückmeldung (Entität)"
         },
         "data_description": {
-          "schedule_entity": "Schaltzeiten je Wochentag. Anlegen unter Einstellungen → Geräte & Dienste → Helfer → Zeitplan.",
+          "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll.",
           "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
           "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
           "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor."
@@ -29,11 +29,10 @@
       "init": {
         "title": "Einstellungen",
         "data": {
-          "schedule_entity": "Wochenplan (Zeitplan-Helfer)",
+          "schedule_entity": "Zeitplan-Helfer (optional)",
           "output_entities": "Zu schaltende Entitäten",
           "knx_address": "KNX-Gruppenadresse(n) Schalten",
           "knx_feedback": "KNX-Rückmeldung (Entität)",
-          "months": "Aktive Monate (Automatik)",
           "calendars": "Kalender (optional)",
           "calendar_logic": "Kalender-Logik",
           "check_feedback": "Rückmeldung prüfen und bei Abweichung erneut senden",
@@ -46,7 +45,7 @@
           "resend_minute": "Minute der vollen Stunde für das stündliche Senden"
         },
         "data_description": {
-          "schedule_entity": "Schaltzeiten je Wochentag. Anlegen unter Einstellungen → Geräte & Dienste → Helfer → Zeitplan.",
+          "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll.",
           "output_entities": "Schalter, Licht, input_boolean, Lüfter. Leer lassen, wenn nur KNX genutzt wird.",
           "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
           "knx_feedback": "KNX-Entität auf der Statusadresse, z. B. switch mit state_address oder binary_sensor.",
@@ -61,22 +60,6 @@
     }
   },
   "selector": {
-    "months": {
-      "options": {
-        "1": "Januar",
-        "2": "Februar",
-        "3": "März",
-        "4": "April",
-        "5": "Mai",
-        "6": "Juni",
-        "7": "Juli",
-        "8": "August",
-        "9": "September",
-        "10": "Oktober",
-        "11": "November",
-        "12": "Dezember"
-      }
-    },
     "calendar_logic": {
       "options": {
         "sperren": "Automatik gesperrt, solange ein Termin läuft (z. B. Urlaub)",
@@ -102,6 +85,79 @@
       },
       "rueckmeldung_stoerung": {
         "name": "Rückmeldung Störung"
+      }
+    },
+    "time": {
+      "zeit_1_ein": {
+        "name": "Zeit 1 Ein"
+      },
+      "zeit_1_aus": {
+        "name": "Zeit 1 Aus"
+      },
+      "zeit_2_ein": {
+        "name": "Zeit 2 Ein"
+      },
+      "zeit_2_aus": {
+        "name": "Zeit 2 Aus"
+      }
+    },
+    "switch": {
+      "montag": {
+        "name": "Montag"
+      },
+      "dienstag": {
+        "name": "Dienstag"
+      },
+      "mittwoch": {
+        "name": "Mittwoch"
+      },
+      "donnerstag": {
+        "name": "Donnerstag"
+      },
+      "freitag": {
+        "name": "Freitag"
+      },
+      "samstag": {
+        "name": "Samstag"
+      },
+      "sonntag": {
+        "name": "Sonntag"
+      },
+      "januar": {
+        "name": "Januar"
+      },
+      "februar": {
+        "name": "Februar"
+      },
+      "maerz": {
+        "name": "März"
+      },
+      "april": {
+        "name": "April"
+      },
+      "mai": {
+        "name": "Mai"
+      },
+      "juni": {
+        "name": "Juni"
+      },
+      "juli": {
+        "name": "Juli"
+      },
+      "august": {
+        "name": "August"
+      },
+      "september": {
+        "name": "September"
+      },
+      "oktober": {
+        "name": "Oktober"
+      },
+      "november": {
+        "name": "November"
+      },
+      "dezember": {
+        "name": "Dezember"
       }
     }
   }

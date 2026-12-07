@@ -48,3 +48,20 @@ DEFAULTS: dict = {
 }
 
 STARTUP_DELAY = 30  # Sekunden nach HA-Start, bis KNX verbunden ist
+
+# Eigene Schaltzeiten (wenn kein Zeitplan-Helfer gewählt ist)
+TIME_KEYS = ["zeit_1_ein", "zeit_1_aus", "zeit_2_ein", "zeit_2_aus"]
+DEFAULT_TIMES = {
+    "zeit_1_ein": "05:30:00",
+    "zeit_1_aus": "09:00:00",
+    "zeit_2_ein": "16:00:00",
+    "zeit_2_aus": "22:30:00",
+}
+WINDOWS = [("zeit_1_ein", "zeit_1_aus"), ("zeit_2_ein", "zeit_2_aus")]
+WEEKDAY_KEYS = [
+    "montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag",
+]
+MONTH_KEYS = [
+    "januar", "februar", "maerz", "april", "mai", "juni",
+    "juli", "august", "september", "oktober", "november", "dezember",
+]

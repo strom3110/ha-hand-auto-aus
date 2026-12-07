@@ -135,3 +135,89 @@ async def test_restore_mode(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"out": {}}})
     await _setup(hass, output_entities=["input_boolean.out"])
     assert hass.states.get(SEL).state == "manuell"
+
+
+# ---------------------------------------------------------------- v1.1 eigene Zeiten
+from datetime import datetime as _dt
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+
+def _eid(hass, entry, domain, key):
+    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")
+
+
+async def _setup_own(hass, freezer, when):
+    freezer.move_to(when)
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"out": {}}})
+    entry = MockConfigEntry(domain=DOMAIN, title="Steckdose", data={}, options={**DEFAULTS, "output_entities": ["input_boolean.out"]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call("select", "select_option", {"entity_id": SEL, "option": "auto"}, blocking=True)
+    await hass.async_block_till_done()
+    return entry
+
+
+def _local(*a):
+    return _dt(*a, tzinfo=dt_util.get_default_time_zone())
+
+
+async def test_own_times(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _setup_own(hass, freezer, _local(2026, 12, 7, 6, 0))  # Montag 06:00
+    out = lambda: hass.states.get("input_boolean.out").state  # noqa: E731
+    assert out() == "on"
+    assert hass.states.get(_eid(hass, entry, "time", "zeit_1_ein")).state == "05:30:00"
+    soll = hass.states.get(_eid(hass, entry, "binary_sensor", "soll"))
+    assert soll.attributes["naechster_wechsel"].startswith("2026-12-07T09:00")
+
+    # Minutentakt: 09:00 -> aus
+    freezer.move_to(_local(2026, 12, 7, 9, 0, 0))
+    async_fire_time_changed(hass, _local(2026, 12, 7, 9, 0, 0))
+    await hass.async_block_till_done()
+    assert out() == "off"
+
+    # Zeit 1 Aus auf 10:00 verschieben -> wieder ein
+    await hass.services.async_call("time", "set_value", {"entity_id": _eid(hass, entry, "time", "zeit_1_aus"), "time": "10:00:00"}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "on"
+
+    # Montag abschalten -> aus
+    await hass.services.async_call("switch", "turn_off", {"entity_id": _eid(hass, entry, "switch", "montag")}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": _eid(hass, entry, "switch", "montag")}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "on"
+
+    # Dezember abschalten -> aus, Grund Monat
+    await hass.services.async_call("switch", "turn_off", {"entity_id": _eid(hass, entry, "switch", "dezember")}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "off"
+    assert hass.states.get(_eid(hass, entry, "binary_sensor", "soll")).attributes["grund"] == "Monat nicht aktiv"
+
+
+async def test_overnight_window(hass: HomeAssistant, freezer) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _setup_own(hass, freezer, _local(2026, 12, 8, 1, 0))  # Dienstag 01:00
+    out = lambda: hass.states.get("input_boolean.out").state  # noqa: E731
+    assert out() == "off"
+    await hass.services.async_call("time", "set_value", {"entity_id": _eid(hass, entry, "time", "zeit_2_aus"), "time": "02:00:00"}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "on"  # 16:00 Mo bis 02:00 Di
+    # Montag (Starttag) aus -> Fenster nach Mitternacht entfällt
+    await hass.services.async_call("switch", "turn_off", {"entity_id": _eid(hass, entry, "switch", "montag")}, blocking=True)
+    await hass.async_block_till_done()
+    assert out() == "off"
+
+
+async def test_schedule_mode_has_no_time_entities(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "input_boolean", {"input_boolean": {"out": {}}})
+    entry = await _setup(hass, output_entities=["input_boolean.out"])
+    assert _eid(hass, entry, "time", "zeit_1_ein") is None
+    assert _eid(hass, entry, "switch", "montag") is None
+    assert _eid(hass, entry, "switch", "januar") is not None

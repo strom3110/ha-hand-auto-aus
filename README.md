@@ -14,8 +14,11 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 | **Aus** | dauerhaft AUS |
 | **Manuell** | HA schaltet nicht. Bedienung nur am Gerät bzw. KNX-Taster, kein stündliches Senden |
 
-- **Wochenkalender:** Schaltzeiten je Wochentag über einen Zeitplan-Helfer von Home Assistant (grafischer Wocheneditor).
-- **Monatskalender:** Die Automatik lässt sich auf bestimmte Monate beschränken.
+- **Schaltzeiten direkt in der Integration:** zwei Zeitfenster (*Zeit 1 Ein/Aus*, *Zeit 2 Ein/Aus*), auch über Mitternacht.
+  Ist Ein gleich Aus, ist das Fenster abgeschaltet. Alles direkt im Dashboard änderbar, kein Helfer nötig.
+- **Wochenkalender:** je ein Schalter Montag bis Sonntag.
+- **Monatskalender:** je ein Schalter Januar bis Dezember.
+- Wahlweise statt der eigenen Zeiten ein vorhandener **Zeitplan-Helfer** (grafischer Wocheneditor mit Zeiten je Tag).
 - **Kalender (optional):** Ein HA-Kalender (z. B. lokaler Kalender „Urlaub“) sperrt die Automatik oder gibt sie frei.
 - **Ausgang Entität:** `switch`, `light`, `input_boolean`, `fan`.
 - **Ausgang KNX:** eine oder mehrere Gruppenadressen (DPT 1 über `knx.send`), optional mit Rückmeldung:
@@ -31,6 +34,9 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 | `select.<name>_betriebsart` | Hand Ein / Automatik / Aus / Manuell |
 | `binary_sensor.<name>_ausgang_soll` | Sollzustand. Attribute: Grund, nächster Wechsel, zuletzt gesendet, Rückmeldung |
 | `binary_sensor.<name>_ruckmeldung_storung` | nur mit KNX-Rückmeldung: Störung, wenn die Rückmeldung nicht kommt |
+| `time.<name>_zeit_1_ein` … `time.<name>_zeit_2_aus` | Schaltzeiten (ohne Zeitplan-Helfer) |
+| `switch.<name>_montag` … `switch.<name>_sonntag` | Wochentage (ohne Zeitplan-Helfer) |
+| `switch.<name>_januar` … `switch.<name>_dezember` | Monate |
 
 ## Voraussetzungen
 
@@ -49,10 +55,10 @@ für einen Ausgang, also eine beliebige Entität (Steckdose, Licht, Schalter …
 
 ## Einrichtung
 
-1. Einen **Zeitplan-Helfer** anlegen (*Einstellungen → Geräte & Dienste → Helfer → Zeitplan*) und die Zeiten eintragen.
-2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hand Automatik Aus“*:
-   Name, Zeitplan und Ausgang wählen (Entität und/oder KNX-Adresse und Rückmeldung).
-3. Unter **Konfigurieren** stellst du Monate, Kalender, Rückmeldeprüfung und das stündliche Senden ein.
+1. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „Hand Automatik Aus“*:
+   Name und Ausgang wählen (Entität und/oder KNX-Adresse und Rückmeldung). Den Zeitplan-Helfer leer lassen.
+2. Zeiten, Wochentage und Monate an den neuen Entitäten einstellen (Standard: 05:30–09:00 und 16:00–22:30, täglich, alle Monate).
+3. Unter **Konfigurieren** stellst du Kalender, Rückmeldeprüfung und das stündliche Senden ein.
 
 Für jeden weiteren Ausgang fügst du die Integration erneut hinzu.
 
@@ -74,10 +80,13 @@ cards:
     grid_options:
       columns: 6
   - type: tile
-    entity: schedule.steckdosen_zeit_plan
-    name: Wochenplan
-    tap_action:
-      action: more-info
+    entity: time.steckdose_fenster_zeit_1_ein
+    name: Zeit 1 Ein
+    grid_options:
+      columns: 6
+  - type: tile
+    entity: time.steckdose_fenster_zeit_1_aus
+    name: Zeit 1 Aus
     grid_options:
       columns: 6
 ```

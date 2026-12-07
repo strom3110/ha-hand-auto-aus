@@ -1,13 +1,19 @@
 {
   "domain": "hand_auto_aus",
   "name": "Hand Automatik Aus",
-  "after_dependencies": ["knx", "schedule", "calendar"],
-  "codeowners": ["@strom3110"],
+  "after_dependencies": [
+    "knx",
+    "schedule",
+    "calendar"
+  ],
+  "codeowners": [
+    "@strom3110"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/strom3110/ha-hand-auto-aus",
   "integration_type": "helper",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/strom3110/ha-hand-auto-aus/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

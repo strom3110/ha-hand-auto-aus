@@ -12,7 +12,6 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
-    ALL_MONTHS,
     CAL_LOGIC_BLOCK,
     CAL_LOGIC_ONLY,
     CONF_CALENDAR_LOGIC,
@@ -22,7 +21,6 @@ from .const import (
     CONF_FEEDBACK_WAIT,
     CONF_KNX_ADDRESS,
     CONF_KNX_FEEDBACK,
-    CONF_MONTHS,
     CONF_NOTIFY,
     CONF_OUTPUT_ENTITIES,
     CONF_RESEND_AUS,
@@ -41,7 +39,7 @@ FEEDBACK_DOMAINS = ["binary_sensor", "switch", "light"]
 
 def _output_schema() -> dict:
     return {
-        vol.Required(CONF_SCHEDULE): selector.EntitySelector(
+        vol.Optional(CONF_SCHEDULE): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="schedule")
         ),
         vol.Optional(CONF_OUTPUT_ENTITIES): selector.EntitySelector(
@@ -56,14 +54,6 @@ def _output_schema() -> dict:
 
 def _settings_schema() -> dict:
     return {
-        vol.Optional(CONF_MONTHS, default=ALL_MONTHS): selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=ALL_MONTHS,
-                multiple=True,
-                mode=selector.SelectSelectorMode.LIST,
-                translation_key="months",
-            )
-        ),
         vol.Optional(CONF_CALENDARS): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="calendar", multiple=True)
         ),

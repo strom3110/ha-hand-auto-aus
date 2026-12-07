@@ -3,16 +3,16 @@
     "step": {
       "user": {
         "title": "Manual / Automatic / Off",
-        "description": "Create a new output with a mode selector. Months, calendars and hourly resend are set afterwards under \"Configure\".",
+        "description": "Create a new output. Times, weekdays and months are set on the entities afterwards; calendars and hourly resend under \"Configure\".",
         "data": {
           "name": "Name",
-          "schedule_entity": "Weekly schedule (schedule helper)",
+          "schedule_entity": "Schedule helper (optional)",
           "output_entities": "Entities to switch",
           "knx_address": "KNX group address(es) for switching",
           "knx_feedback": "KNX feedback (entity)"
         },
         "data_description": {
-          "schedule_entity": "Switching times per weekday. Create under Settings → Devices & services → Helpers → Schedule.",
+          "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper.",
           "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
           "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
           "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor."
@@ -29,11 +29,10 @@
       "init": {
         "title": "Settings",
         "data": {
-          "schedule_entity": "Weekly schedule (schedule helper)",
+          "schedule_entity": "Schedule helper (optional)",
           "output_entities": "Entities to switch",
           "knx_address": "KNX group address(es) for switching",
           "knx_feedback": "KNX feedback (entity)",
-          "months": "Active months (automatic)",
           "calendars": "Calendars (optional)",
           "calendar_logic": "Calendar logic",
           "check_feedback": "Check feedback and resend on mismatch",
@@ -46,7 +45,7 @@
           "resend_minute": "Minute of the hour for hourly resend"
         },
         "data_description": {
-          "schedule_entity": "Switching times per weekday. Create under Settings → Devices & services → Helpers → Schedule.",
+          "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper.",
           "output_entities": "Switch, light, input_boolean, fan. Leave empty if only KNX is used.",
           "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
           "knx_feedback": "KNX entity on the status address, e.g. switch with state_address or binary_sensor.",
@@ -61,22 +60,6 @@
     }
   },
   "selector": {
-    "months": {
-      "options": {
-        "1": "January",
-        "2": "February",
-        "3": "March",
-        "4": "April",
-        "5": "May",
-        "6": "June",
-        "7": "July",
-        "8": "August",
-        "9": "September",
-        "10": "October",
-        "11": "November",
-        "12": "December"
-      }
-    },
     "calendar_logic": {
       "options": {
         "sperren": "Automatic blocked while an event is active (e.g. holiday)",
@@ -102,6 +85,79 @@
       },
       "rueckmeldung_stoerung": {
         "name": "Feedback fault"
+      }
+    },
+    "time": {
+      "zeit_1_ein": {
+        "name": "Time 1 on"
+      },
+      "zeit_1_aus": {
+        "name": "Time 1 off"
+      },
+      "zeit_2_ein": {
+        "name": "Time 2 on"
+      },
+      "zeit_2_aus": {
+        "name": "Time 2 off"
+      }
+    },
+    "switch": {
+      "montag": {
+        "name": "Monday"
+      },
+      "dienstag": {
+        "name": "Tuesday"
+      },
+      "mittwoch": {
+        "name": "Wednesday"
+      },
+      "donnerstag": {
+        "name": "Thursday"
+      },
+      "freitag": {
+        "name": "Friday"
+      },
+      "samstag": {
+        "name": "Saturday"
+      },
+      "sonntag": {
+        "name": "Sunday"
+      },
+      "januar": {
+        "name": "January"
+      },
+      "februar": {
+        "name": "February"
+      },
+      "maerz": {
+        "name": "March"
+      },
+      "april": {
+        "name": "April"
+      },
+      "mai": {
+        "name": "May"
+      },
+      "juni": {
+        "name": "June"
+      },
+      "juli": {
+        "name": "July"
+      },
+      "august": {
+        "name": "August"
+      },
+      "september": {
+        "name": "September"
+      },
+      "oktober": {
+        "name": "October"
+      },
+      "november": {
+        "name": "November"
+      },
+      "dezember": {
+        "name": "December"
       }
     }
   }
