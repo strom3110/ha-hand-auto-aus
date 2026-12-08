@@ -6,7 +6,7 @@
  *   title: Steckdosen                        # optional
  *   einstellungen: true                      # optional: Einstellungen aufgeklappt starten
  */
-const HAA_VERSION = "1.5.0";
+const HAA_VERSION = "1.5.1";
 const HAA_DOMAIN = "hand_auto_aus";
 const HAA_DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const HAA_MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
@@ -46,7 +46,7 @@ class HandAutoAusCard extends HTMLElement {
     if (key === this._lastKey) return;
     // Nicht neu zeichnen, während ein Eingabefeld bearbeitet wird
     const active = this.shadowRoot && this.shadowRoot.activeElement;
-    if (active && (active.tagName === "INPUT" || active.tagName === "SELECT")) return;
+    if (active && active.tagName === "INPUT") return;
     this._lastKey = key;
     this._render();
   }
@@ -150,6 +150,10 @@ class HandAutoAusCard extends HTMLElement {
       } catch (e) {
         /* Speicher nicht verfügbar */
       }
+      el.blur();
+      this._lastKey = null;
+      this._render(); // sofort die gewählte Gruppe zeigen
+      return;
     } else if (el.dataset.time) {
       return; // Zeit wird erst beim Verlassen des Feldes übernommen (_onLeave)
     }

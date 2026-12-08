@@ -82,4 +82,4 @@ MONTH_KEYS = [
 # Dashboard-Karte
 CARD_FILE = "hand-auto-aus-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILE}"
-VERSION = "1.5.0"
+VERSION = "1.5.1"

@@ -135,6 +135,7 @@ MIT
 
 ## Änderungen
 
+- **1.5.1** – Karte: Gruppenwechsel im Dropdown wird sofort angezeigt.
 - **1.5.0** – Karte mit Gruppen-Dropdown und aufklappbaren Einstellungen (Zeiten, Wochentage, Monate).
 - **1.4.1** – Fehlermeldung beim Neuladen der Gruppe behoben; veraltete Geräteverknüpfung entfernt.
 - **1.4.0** – Eigene Dashboard-Karte `custom:hand-auto-aus-card` (Wochen-Zeitleiste mit allen Steckdosen).
