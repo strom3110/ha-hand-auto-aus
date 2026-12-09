@@ -6,7 +6,7 @@
  *   title: Steckdosen                        # optional
  *   einstellungen: true                      # optional: Einstellungen aufgeklappt starten
  */
-const HAA_VERSION = "1.6.0b2";
+const HAA_VERSION = "1.6.0b3";
 const HAA_DOMAIN = "hand_auto_aus";
 const HAA_DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const HAA_MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
