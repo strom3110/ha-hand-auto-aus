@@ -416,6 +416,7 @@ class HandAutoAusController(_Listeners):
         self.reason: str = ""
         self._unsubs: list[CALLBACK_TYPE] = []
         self._started_unsub: CALLBACK_TYPE | None = None
+        self._running = False  # erst nach der Startverzögerung schalten
         self.times: dict[str, time] = {
             k: dt_util.parse_time(v) for k, v in DEFAULT_TIMES.items()
         }
@@ -723,6 +724,7 @@ class HandAutoAusController(_Listeners):
 
         @callback
         def _start_apply(_now: Any = None) -> None:
+            self._running = True
             self._compute()
             for out in self.outputs.values():
                 self._schedule(out, "start")
@@ -786,13 +788,15 @@ class HandAutoAusController(_Listeners):
         self._compute()
         self._notify()
         for out in self.outputs.values():
-            if out.needs_apply:
+            if self._running and out.needs_apply:
                 self._schedule(out, "zeitplan")
             else:
                 out._notify()
 
     @callback
     def _on_resend(self, _now: datetime) -> None:
+        if not self._running:
+            return
         for out in self.outputs.values():
             if out.resend_wanted:
                 self._schedule(out, "wiederholung", resend=True)
