@@ -8,7 +8,8 @@ from types import MappingProxyType
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import CONF_NAME, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
@@ -44,15 +45,31 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Protokoll laden, Dienste registrieren, Dashboard-Karten bereitstellen."""
     await get_protokoll(hass).async_load()
     async_register(hass)
-    if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
+    if getattr(hass, "http", None) is None:  # z. B. in Tests ohne HTTP
         return True
-    from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
     from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
 
     path = Path(__file__).parent / "frontend" / CARD_FILE
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
-    add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
+
+    @callback
+    def _add_card(_event: Event | None = None) -> bool:
+        """Kartendatei in jede Seite einbinden, sobald das Frontend bereit ist."""
+        from homeassistant.components.frontend import (  # noqa: PLC0415
+            DATA_EXTRA_MODULE_URL,
+            add_extra_js_url,
+        )
+
+        if DATA_EXTRA_MODULE_URL not in hass.data:
+            return False
+        add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
+        return True
+
+    if not _add_card():
+        _LOGGER.debug("Frontend noch nicht bereit, Karte wird nach dem Start eingebunden")
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _add_card)
     return True
+
 
 _OUTPUT_KEYS = (CONF_OUTPUT_ENTITIES, CONF_KNX_ADDRESS, CONF_KNX_FEEDBACK)
 
