@@ -21,9 +21,11 @@ from homeassistant.helpers import selector
 from .const import (
     CAL_LOGIC_BLOCK,
     CAL_LOGIC_ONLY,
+    CONF_ALLOWED_USERS,
     CONF_CALENDAR_LOGIC,
     CONF_CALENDARS,
     CONF_CHECK_FEEDBACK,
+    CONF_ERROR_STOP,
     CONF_FEEDBACK_RETRIES,
     CONF_FEEDBACK_WAIT,
     CONF_KNX_ADDRESS,
@@ -68,8 +70,16 @@ def _ausgang_schema() -> vol.Schema:
     )
 
 
-def _settings_schema() -> dict:
+def _settings_schema(users: list[selector.SelectOptionDict]) -> dict:
     return {
+        vol.Optional(CONF_ALLOWED_USERS, default=[]): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=users, multiple=True, mode=selector.SelectSelectorMode.LIST
+            )
+        ),
+        vol.Optional(CONF_ERROR_STOP, default=3): selector.NumberSelector(
+            selector.NumberSelectorConfig(min=0, max=10, step=1, mode=selector.NumberSelectorMode.BOX)
+        ),
         vol.Optional(CONF_CALENDARS): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="calendar", multiple=True)
         ),
@@ -114,7 +124,7 @@ def _validate_ausgang(user_input: dict[str, Any]) -> dict[str, str]:
 
 def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     data = dict(user_input)
-    for key in (CONF_FEEDBACK_WAIT, CONF_FEEDBACK_RETRIES, CONF_RESEND_MINUTE):
+    for key in (CONF_FEEDBACK_WAIT, CONF_FEEDBACK_RETRIES, CONF_RESEND_MINUTE, CONF_ERROR_STOP):
         if key in data:
             data[key] = int(data[key])
     return data
@@ -151,7 +161,13 @@ class HandAutoAusOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=_clean(user_input))
-        schema = vol.Schema({**_schedule_schema(), **_settings_schema()})
+        users = [
+            selector.SelectOptionDict(value=u.id, label=u.name or u.id)
+            for u in await self.hass.auth.async_get_users()
+            if not u.system_generated and u.is_active
+        ]
+        users.sort(key=lambda o: o["label"].lower())
+        schema = vol.Schema({**_schedule_schema(), **_settings_schema(users)})
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(schema, dict(self.config_entry.options)),

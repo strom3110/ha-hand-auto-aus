@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from . import HandAutoAusConfigEntry
 from .const import TIME_KEYS
-from .entity import HandAutoAusEntity
+from .entity import HandAutoAusEntity, _user
 
 
 async def async_setup_entry(
@@ -48,4 +48,6 @@ class SchaltzeitEntity(HandAutoAusEntity, TimeEntity, RestoreEntity):
         return self.controller.times[self._key]
 
     async def async_set_value(self, value: time) -> None:
-        self.controller.set_time(self._key, value.replace(second=0, microsecond=0))
+        user_id = _user(self)
+        await self.controller.async_check_user(user_id)
+        self.controller.set_time(self._key, value.replace(second=0, microsecond=0), user_id=user_id)

@@ -30,12 +30,16 @@
           "resend_hand": "Resend KNX hourly in \"Manual on\"",
           "resend_auto": "Resend KNX hourly in \"Automatic\"",
           "resend_aus": "Resend KNX hourly in \"Off\"",
-          "resend_minute": "Minute of the hour for hourly resend"
+          "resend_minute": "Minute of the hour for hourly resend",
+          "erlaubte_benutzer": "Users allowed to change",
+          "fehlerstopp": "Halt after consecutive errors"
         },
         "data_description": {
           "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper.",
           "calendars": "e.g. a local calendar \"Holiday\".",
-          "resend_minute": "Use different minutes for several outputs."
+          "resend_minute": "Use different minutes for several outputs.",
+          "erlaubte_benutzer": "Empty = all users. Admins and automations are always allowed.",
+          "fehlerstopp": "0 = never halt. Counts failed sends and missing feedback."
         },
         "description": "Applies to all outputs of the group. Outputs themselves are edited on the integration page."
       }
@@ -83,6 +87,9 @@
       },
       "ausgang_stoerung": {
         "name": "Fault"
+      },
+      "angehalten": {
+        "name": "Halted"
       }
     },
     "time": {
@@ -214,6 +221,62 @@
       },
       "abort": {
         "reconfigure_successful": "Output updated."
+      }
+    }
+  },
+  "services": {
+    "wiederholung_setzen": {
+      "name": "Set repetition",
+      "description": "Every N weeks, start week and validity of a group.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Group",
+          "description": "The group (config entry)."
+        },
+        "intervall": {
+          "name": "Every N weeks",
+          "description": "1 = every week."
+        },
+        "startwoche": {
+          "name": "Start week",
+          "description": "Any day of the first active week."
+        },
+        "gueltig_ab": {
+          "name": "Valid from",
+          "description": "Date YYYY-MM-DD, empty = unlimited."
+        },
+        "gueltig_bis": {
+          "name": "Valid until",
+          "description": "Date YYYY-MM-DD, empty = unlimited."
+        }
+      }
+    },
+    "tag_auslassen": {
+      "name": "Skip day",
+      "description": "Skip a day for automatic mode or release it again.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Group",
+          "description": "The group (config entry)."
+        },
+        "datum": {
+          "name": "Date",
+          "description": "The day."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "hinzufuegen = skip, entfernen = release, umschalten = toggle."
+        }
+      }
+    },
+    "fortsetzen": {
+      "name": "Resume",
+      "description": "Resume switching after an error halt.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Group",
+          "description": "The group (config entry)."
+        }
       }
     }
   }

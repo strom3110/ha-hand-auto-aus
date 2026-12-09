@@ -6,7 +6,7 @@
  *   title: Steckdosen                        # optional
  *   einstellungen: true                      # optional: Einstellungen aufgeklappt starten
  */
-const HAA_VERSION = "1.5.1";
+const HAA_VERSION = "1.6.0b1";
 const HAA_DOMAIN = "hand_auto_aus";
 const HAA_DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const HAA_MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
@@ -22,6 +22,39 @@ const haaHours = (t) => {
   return h + (m || 0) / 60;
 };
 const haaHM = (t) => String(t || "").slice(0, 5);
+const haaDate = (iso) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "–");
+const haaIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// Darf der angemeldete Benutzer die Gruppe ändern? (Admins immer, leere Liste = alle)
+const haaCan = (hass, a) => {
+  const list = (a && a.erlaubte_benutzer) || [];
+  return !list.length || !!(hass.user && (hass.user.is_admin || list.includes(hass.user.id)));
+};
+// Alle Gruppen (Soll-Sensoren mit Kartendaten)
+const haaGroups = (hass) =>
+  Object.keys(hass.states)
+    .filter((id) => id.startsWith("binary_sensor.") && hass.states[id].attributes.karte === 1)
+    .map((id) => ({ id, name: hass.states[id].attributes.gruppe || id, a: hass.states[id].attributes }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+const haaStored = () => {
+  try {
+    return window.localStorage.getItem(HAA_STORE);
+  } catch (e) {
+    return null;
+  }
+};
+const haaStore = (v) => {
+  try {
+    window.localStorage.setItem(HAA_STORE, v);
+  } catch (e) {
+    /* Speicher nicht verfügbar */
+  }
+};
+const haaCall = (el, hass, service, data) =>
+  hass.callService(HAA_DOMAIN, service, data).catch((err) => {
+    // Fehlermeldung (z. B. keine Berechtigung) als Hinweis zeigen
+    const msg = (err && err.message) || String(err);
+    el.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: msg }, bubbles: true, composed: true }));
+  });
 
 class HandAutoAusCard extends HTMLElement {
   setConfig(config) {
@@ -77,23 +110,14 @@ class HandAutoAusCard extends HTMLElement {
 
   // ---------------------------------------------------------------- Daten
   _groups() {
-    const st = this._hass.states;
-    return Object.keys(st)
-      .filter((id) => id.startsWith("binary_sensor.") && st[id].attributes.karte === 1)
-      .map((id) => ({ id, name: st[id].attributes.gruppe || id }))
-      .sort((a, b) => a.name.localeCompare(b.name, "de"));
+    return haaGroups(this._hass);
   }
 
   _selected(groups) {
     if (this._config.entity) return this._config.entity;
     const ids = groups.map((g) => g.id);
     if (this._sel && ids.includes(this._sel)) return this._sel;
-    let stored = null;
-    try {
-      stored = window.localStorage.getItem(HAA_STORE);
-    } catch (e) {
-      stored = null;
-    }
+    const stored = haaStored();
     if (stored && ids.includes(stored)) return stored;
     return ids[0];
   }
@@ -126,12 +150,19 @@ class HandAutoAusCard extends HTMLElement {
     const el = ev.composedPath().find((n) => n.dataset && Object.keys(n.dataset).length);
     if (!el) return;
     const d = el.dataset;
+    if (el.disabled) return;
     if (d.info) {
       this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: d.info }, bubbles: true, composed: true }));
     } else if (d.entity && d.option) {
-      this._hass.callService("select", "select_option", { entity_id: d.entity, option: d.option });
+      this._hass.callService("select", "select_option", { entity_id: d.entity, option: d.option }).catch(() => {});
     } else if (d.toggle) {
-      this._hass.callService("switch", "toggle", { entity_id: d.toggle });
+      this._hass.callService("switch", "toggle", { entity_id: d.toggle }).catch(() => {});
+    } else if (d.resume) {
+      haaCall(this, this._hass, "fortsetzen", { eintrag_id: d.resume });
+    } else if (d.unskip) {
+      haaCall(this, this._hass, "tag_auslassen", { eintrag_id: d.eintrag, datum: d.unskip, aktion: "entfernen" });
+    } else if (d.clear) {
+      haaCall(this, this._hass, "wiederholung_setzen", { eintrag_id: d.eintrag, [d.clear]: "" });
     } else if (d.action === "settings") {
       this._open = !this._open;
       this._refresh();
@@ -145,17 +176,20 @@ class HandAutoAusCard extends HTMLElement {
     const el = ev.target;
     if (el.dataset.group !== undefined) {
       this._sel = el.value;
-      try {
-        window.localStorage.setItem(HAA_STORE, el.value);
-      } catch (e) {
-        /* Speicher nicht verfügbar */
-      }
+      haaStore(el.value);
       el.blur();
       this._lastKey = null;
       this._render(); // sofort die gewählte Gruppe zeigen
       return;
     } else if (el.dataset.time) {
       return; // Zeit wird erst beim Verlassen des Feldes übernommen (_onLeave)
+    } else if (el.dataset.wdh) {
+      const key = el.dataset.wdh;
+      let val = el.value;
+      if (key === "intervall") val = Math.max(1, Math.min(52, parseInt(val, 10) || 1));
+      if (key === "startwoche" && !val) return;
+      haaCall(this, this._hass, "wiederholung_setzen", { eintrag_id: el.dataset.eintrag, [key]: val });
+      el.blur();
     }
     this._refresh();
   }
@@ -194,7 +228,7 @@ class HandAutoAusCard extends HTMLElement {
   _pills(entity, current, modes) {
     if (!entity) return "";
     return modes
-      .map(([v, t]) => `<button class="pill ${v === current ? "on" : ""}" data-entity="${haaEsc(entity)}" data-option="${v}">${t}</button>`)
+      .map(([v, t]) => `<button class="pill ${v === current ? "on" : ""}" ${this._can ? "" : "disabled"} data-entity="${haaEsc(entity)}" data-option="${v}">${t}</button>`)
       .join("");
   }
 
@@ -258,9 +292,9 @@ class HandAutoAusCard extends HTMLElement {
             .map(
               (i) => `
               <div class="win"><span>Zeit ${i + 1}</span>
-                <input type="time" step="60" value="${haaHM(vals[i][0])}" data-time="${haaEsc(ze[`${prefix}zeit_${i + 1}_ein`])}" aria-label="${label} Zeit ${i + 1} Ein">
+                <input type="time" step="60" ${this._can ? "" : "disabled"} value="${haaHM(vals[i][0])}" data-time="${haaEsc(ze[`${prefix}zeit_${i + 1}_ein`])}" aria-label="${label} Zeit ${i + 1} Ein">
                 <span class="dash">–</span>
-                <input type="time" step="60" value="${haaHM(vals[i][1])}" data-time="${haaEsc(ze[`${prefix}zeit_${i + 1}_aus`])}" aria-label="${label} Zeit ${i + 1} Aus">
+                <input type="time" step="60" ${this._can ? "" : "disabled"} value="${haaHM(vals[i][1])}" data-time="${haaEsc(ze[`${prefix}zeit_${i + 1}_aus`])}" aria-label="${label} Zeit ${i + 1} Aus">
               </div>`
             )
             .join("")}
@@ -272,23 +306,53 @@ class HandAutoAusCard extends HTMLElement {
     if (a.wochentag_entitaeten) {
       parts.push(
         `<div class="sblock"><div class="slabel">Wochentage</div><div class="chips">${HAA_DAYS.map(
-          (n, i) => `<button class="chip ${a.wochentage[i] ? "on" : ""}" data-toggle="${haaEsc(a.wochentag_entitaeten[i])}">${n}</button>`
+          (n, i) => `<button class="chip ${a.wochentage[i] ? "on" : ""}" ${this._can ? "" : "disabled"} data-toggle="${haaEsc(a.wochentag_entitaeten[i])}">${n}</button>`
         ).join("")}</div></div>`
       );
     }
     if (a.monat_entitaeten) {
       parts.push(
         `<div class="sblock"><div class="slabel">Monate</div><div class="chips">${HAA_MONTHS.map(
-          (n, i) => `<button class="chip ${a.monate[i] ? "on" : ""}" data-toggle="${haaEsc(a.monat_entitaeten[i])}">${n}</button>`
+          (n, i) => `<button class="chip ${a.monate[i] ? "on" : ""}" ${this._can ? "" : "disabled"} data-toggle="${haaEsc(a.monat_entitaeten[i])}">${n}</button>`
         ).join("")}</div></div>`
       );
     }
+    parts.push(this._repeat(a));
     const cfg = `/config/integrations/integration/${HAA_DOMAIN}`;
     parts.push(`<div class="links">
       <button class="link" data-nav="${cfg}"><ha-icon icon="mdi:plus"></ha-icon>Steckdose hinzufügen</button>
       <button class="link" data-nav="${cfg}"><ha-icon icon="mdi:cog-outline"></ha-icon>Kalender, Rückmeldung, stündliches Senden</button>
     </div>`);
     return `<div class="settings">${parts.join("")}</div>`;
+  }
+
+  _repeat(a) {
+    const w = a.wiederholung || { intervall: 1, ausnahmen: [] };
+    const id = haaEsc(a.eintrag_id);
+    const dis = this._can ? "" : "disabled";
+    const today = haaIso(new Date());
+    const skips = (w.ausnahmen || []).filter((d) => d >= today);
+    const dateField = (key, label, val) => `
+      <label class="fld"><span>${label}</span>
+        <input type="date" ${dis} value="${haaEsc(val || "")}" data-wdh="${key}" data-eintrag="${id}">
+        ${val && this._can ? `<button class="x" data-clear="${key}" data-eintrag="${id}" title="${label} löschen">×</button>` : ""}
+      </label>`;
+    return `<div class="sblock"><div class="slabel">Wiederholung und Gültigkeit</div>
+      <div class="wdh">
+        <label class="fld"><span>Alle</span>
+          <input type="number" min="1" max="52" ${dis} value="${w.intervall || 1}" data-wdh="intervall" data-eintrag="${id}" class="num"><span>Woche(n)</span></label>
+        ${(w.intervall || 1) > 1 ? dateField("startwoche", "Startwoche", w.referenz) : ""}
+        ${dateField("gueltig_ab", "Gültig ab", w.ab)}
+        ${dateField("gueltig_bis", "Gültig bis", w.bis)}
+      </div>
+      <div class="slabel" style="margin-top:10px">Ausgelassene Tage</div>
+      <div class="chips">${
+        skips.length
+          ? skips.map((d) => `<button class="chip on" ${dis} data-unskip="${d}" data-eintrag="${id}" title="wieder freigeben">${haaDate(d)} ×</button>`).join("")
+          : '<span class="hint">Keine. Tage im Kalender antippen, um sie auszulassen.</span>'
+      }</div>
+      ${a.heute_grund ? `<div class="hint">Heute: ${haaEsc(a.heute_grund)}</div>` : ""}
+    </div>`;
   }
 
   _render() {
@@ -308,6 +372,7 @@ class HandAutoAusCard extends HTMLElement {
     }
 
     const a = s.attributes;
+    this._can = haaCan(this._hass, a);
     const now = new Date();
     const groupMode = (a.betriebsart_entitaet && this._hass.states[a.betriebsart_entitaet]?.state) || a.betriebsart;
     const monthOff = a.monate && !a.monate[now.getMonth()];
@@ -338,6 +403,9 @@ class HandAutoAusCard extends HTMLElement {
             ${stoer ? `<span class="badge">${stoer} Störung${stoer > 1 ? "en" : ""}</span>` : ""}</div>
           <div class="pills">${this._pills(a.betriebsart_entitaet, groupMode, HAA_GROUP_MODES)}</div>
         </div>
+        ${a.angehalten ? `<div class="halt"><ha-icon icon="mdi:alert-octagon"></ha-icon><span>Ausführung angehalten nach ${a.fehler_in_folge || "mehreren"} Fehlern in Folge – HA schaltet nicht.</span>
+          <button class="link" ${this._can ? "" : "disabled"} data-resume="${haaEsc(a.eintrag_id)}"><ha-icon icon="mdi:play"></ha-icon>Fortsetzen</button></div>` : ""}
+        ${this._can ? "" : '<div class="ro"><ha-icon icon="mdi:eye-outline"></ha-icon>Nur Ansicht – du darfst diese Gruppe nicht ändern.</div>'}
         <div class="sub">Zeitplan ${a.zeitplan_soll ? "EIN" : "AUS"} – ${haaEsc(a.zeitplan_grund)}${next}${monthOff ? ' · <b class="warn">Monat nicht aktiv</b>' : ""}</div>
         <div class="legend"><span><i class="lg wt"></i>Werktag</span><span><i class="lg we"></i>Wochenende</span><span><i class="lg nw"></i>jetzt</span></div>
         <div class="week">${this._week(a, monthOff)}</div>
@@ -409,6 +477,18 @@ class HandAutoAusCard extends HTMLElement {
       .link.small{font-size:12px;padding:4px 10px}
       .link ha-icon{--mdc-icon-size:16px}
       .msg{font-size:13px;color:var(--secondary-text-color);padding:6px 0;cursor:pointer}
+      button[disabled],input[disabled]{opacity:.5;cursor:default}
+      .halt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;padding:8px 10px;border-radius:8px;font-size:13px;
+        background:rgba(219,68,55,.12);color:var(--error-color,#db4437)}
+      .halt span{flex:1;min-width:180px}.halt .link{color:var(--error-color,#db4437);border-color:var(--error-color,#db4437)}
+      .ro{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--secondary-text-color);margin-top:8px}
+      .ro ha-icon{--mdc-icon-size:16px}
+      .wdh{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}
+      .fld{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--secondary-text-color)}
+      .fld input{font:inherit;font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid var(--divider-color);
+        background:var(--card-background-color,#fff);color:var(--primary-text-color)}
+      .fld input.num{width:64px}
+      .x{font:inherit;border:none;background:none;color:var(--secondary-text-color);cursor:pointer;font-size:16px;padding:0 4px}
       @media (max-width:520px){.out{grid-template-columns:1fr auto}.opills{grid-column:1/-1;order:3}}
     </style>`;
   }
@@ -424,4 +504,404 @@ if (!customElements.get("hand-auto-aus-card")) {
     preview: false,
   });
   console.info(`%c HAND-AUTO-AUS-CARD %c ${HAA_VERSION} `, "background:#185FA5;color:#fff", "");
+}
+
+/* ===========================================================================
+ * Zusatzkarten (gleiche Datei, werden mit der Integration geladen)
+ *   type: custom:hand-auto-aus-kalender-card   # Monatskalender, Tage auslassen
+ *   type: custom:hand-auto-aus-uebersicht-card # alle Gruppen und Steckdosen
+ *   type: custom:hand-auto-aus-protokoll-card  # Ausführungsprotokoll
+ * ======================================================================== */
+const HAA_BASE_STYLE = `
+  .pad{padding:16px}
+  .hdr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .hdr ha-icon{--mdc-icon-size:20px;color:var(--secondary-text-color)}
+  .ttl{font-size:16px;font-weight:500;flex:1}
+  select,.nav{font:inherit;font-size:14px;padding:6px 10px;border-radius:8px;border:1px solid var(--divider-color);
+    background:var(--card-background-color,#fff);color:var(--primary-text-color)}
+  .nav{cursor:pointer;padding:4px 10px}
+  .msg{font-size:13px;color:var(--secondary-text-color);padding:6px 0}
+  .chip{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;cursor:pointer;border:1px solid var(--divider-color);
+    background:transparent;color:var(--secondary-text-color)}
+  .chip.on{background:var(--primary-color);border-color:var(--primary-color);color:var(--text-primary-color,#fff)}
+  button[disabled]{opacity:.5;cursor:default}
+`;
+
+class HaaBaseCard extends HTMLElement {
+  setConfig(config) {
+    this._config = config || {};
+    this._lastKey = null;
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+      this.shadowRoot.addEventListener("change", (ev) => this._change(ev));
+    }
+    if (this._hass) this._update(true);
+  }
+  set hass(hass) {
+    this._hass = hass;
+    this._update(false);
+  }
+  getCardSize() {
+    return 6;
+  }
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+  static getStubConfig() {
+    return {};
+  }
+  _groupSelect(groups, sel, withAll) {
+    if (this._config.entity) return "";
+    return `<select data-group aria-label="Gruppe wählen">${withAll ? `<option value="" ${sel ? "" : "selected"}>Alle Gruppen</option>` : ""}${groups
+      .map((g) => `<option value="${haaEsc(g.id)}" ${g.id === sel ? "selected" : ""}>${haaEsc(g.name)}</option>`)
+      .join("")}</select>`;
+  }
+  _pick(groups) {
+    if (this._config.entity) return this._config.entity;
+    const ids = groups.map((g) => g.id);
+    if (this._sel !== undefined && (this._sel === "" || ids.includes(this._sel))) return this._sel;
+    const st = haaStored();
+    return st && ids.includes(st) ? st : ids[0];
+  }
+  _el(ev) {
+    return ev.composedPath().find((n) => n.dataset && Object.keys(n.dataset).length);
+  }
+  _info(id) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
+  }
+}
+
+// --------------------------------------------------------------------- Kalender
+class HaaKalenderCard extends HaaBaseCard {
+  _update(force) {
+    if (!this._config || !this._hass) return;
+    const groups = haaGroups(this._hass);
+    const sel = this._pick(groups);
+    const s = sel && this._hass.states[sel];
+    if (!this._month) {
+      const n = new Date();
+      this._month = new Date(n.getFullYear(), n.getMonth(), 1);
+    }
+    const key = [sel, haaIso(this._month), s && JSON.stringify(s.attributes), groups.map((g) => g.id).join()].join("|");
+    if (!force && key === this._lastKey) return;
+    this._lastKey = key;
+    this._groups = groups;
+    this._selId = sel;
+    if (!s) {
+      this._data = null;
+      this._render();
+      return;
+    }
+    this._load(s.attributes.eintrag_id);
+  }
+  async _load(entryId) {
+    const first = this._month;
+    const start = new Date(first);
+    start.setDate(1 - ((first.getDay() + 6) % 7)); // Montag der ersten Woche
+    const req = ++this._req || (this._req = 1);
+    try {
+      const res = await this._hass.callWS({ type: `${HAA_DOMAIN}/kalender`, eintrag_id: entryId, start: haaIso(start), tage: 42 });
+      if (req !== this._req) return;
+      this._data = { ...res, start, entryId };
+    } catch (e) {
+      this._data = { fehler: (e && e.message) || String(e) };
+    }
+    this._render();
+  }
+  _click(ev) {
+    const el = this._el(ev);
+    if (!el || el.disabled) return;
+    const d = el.dataset;
+    if (d.nav) {
+      this._month = new Date(this._month.getFullYear(), this._month.getMonth() + Number(d.nav), 1);
+      if (d.nav === "0") this._month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      this._update(true);
+    } else if (d.day && this._data && this._data.darf_aendern) {
+      haaCall(this, this._hass, "tag_auslassen", { eintrag_id: this._data.entryId, datum: d.day, aktion: "umschalten" });
+    }
+  }
+  _change(ev) {
+    if (ev.target.dataset.group !== undefined) {
+      this._sel = ev.target.value;
+      haaStore(ev.target.value);
+      this._update(true);
+    }
+  }
+  _render() {
+    const groups = this._groups || [];
+    const head = `<div class="hdr"><ha-icon icon="mdi:calendar-month-outline"></ha-icon>
+      <span class="ttl">${haaEsc(this._config.title || "Kalender")}</span>${this._groupSelect(groups, this._selId, false)}</div>`;
+    let body;
+    const D = this._data;
+    if (!this._selId) body = '<div class="msg">Noch keine Gruppe vorhanden.</div>';
+    else if (!D) body = '<div class="msg">Lade …</div>';
+    else if (D.fehler) body = `<div class="msg">Fehler: ${haaEsc(D.fehler)}</div>`;
+    else {
+      const today = haaIso(new Date());
+      const month = this._month.getMonth();
+      const cells = D.tage
+        .map((t) => {
+          const dt = new Date(t.datum + "T12:00:00");
+          const other = dt.getMonth() !== month;
+          let cls = "day";
+          let tip = "";
+          if (!t.monat_aktiv) {
+            cls += " off";
+            tip = "Monat nicht aktiv";
+          } else if (t.ausnahme) {
+            cls += " skip";
+            tip = "ausgelassen – antippen zum Freigeben";
+          } else if (t.grund) {
+            cls += " off";
+            tip = t.grund;
+          } else tip = D.darf_aendern ? "antippen zum Auslassen" : "";
+          if (other) cls += " other";
+          if (t.datum === today) cls += " today";
+          const bars = (t.fenster || [])
+            .map(([a, b]) => `<i style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%"></i>`)
+            .join("");
+          return `<button class="${cls}" data-day="${t.datum}" title="${haaEsc(tip)}" ${D.darf_aendern ? "" : "disabled"}>
+            <span class="num">${dt.getDate()}</span><span class="tl">${t.monat_aktiv ? bars : ""}</span></button>`;
+        })
+        .join("");
+      const w = D.wiederholung || {};
+      const info = [
+        (w.intervall || 1) > 1 ? `alle ${w.intervall} Wochen ab ${haaDate(w.referenz)}` : "jede Woche",
+        w.ab ? `gültig ab ${haaDate(w.ab)}` : "",
+        w.bis ? `bis ${haaDate(w.bis)}` : "",
+      ].filter(Boolean).join(" · ");
+      body = `<div class="mnav"><button class="nav" data-nav="-1" aria-label="Vormonat">‹</button>
+          <span class="mname">${this._month.toLocaleDateString("de-DE", { month: "long", year: "numeric" })}</span>
+          <button class="nav" data-nav="0">Heute</button><button class="nav" data-nav="1" aria-label="Nächster Monat">›</button></div>
+        <div class="grid">${HAA_DAYS.map((d) => `<span class="wd">${d}</span>`).join("")}${cells}</div>
+        <div class="legend"><span><i class="lg on"></i>Einschaltzeit</span><span><i class="lg sk"></i>ausgelassen</span><span><i class="lg of"></i>gesperrt</span></div>
+        <div class="msg">${haaEsc(info)}${D.angehalten ? ' · <b class="err">angehalten</b>' : ""}${
+          D.darf_aendern ? " · Tag antippen = auslassen / freigeben" : " · nur Ansicht"
+        }</div>`;
+    }
+    this.shadowRoot.innerHTML = `<ha-card><div class="pad">${head}${body}</div></ha-card><style>${HAA_BASE_STYLE}
+      .mnav{display:flex;align-items:center;gap:6px;margin-bottom:8px}.mname{flex:1;font-weight:500;text-transform:capitalize}
+      .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+      .wd{font-size:11px;color:var(--secondary-text-color);text-align:center}
+      .day{font:inherit;display:flex;flex-direction:column;gap:4px;padding:6px 4px 5px;border-radius:8px;cursor:pointer;
+        border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);min-height:46px}
+      .day[disabled]{opacity:1;cursor:default}
+      .day .num{font-size:13px;text-align:left}
+      .tl{position:relative;height:6px;border-radius:3px;background:var(--secondary-background-color,rgba(127,127,127,.15))}
+      .tl i{position:absolute;top:0;bottom:0;border-radius:3px;background:#5DCAA5}
+      .day.other{opacity:.45}.day.today{border-color:var(--primary-color);border-width:2px}
+      .day.off .num{color:var(--secondary-text-color)}.day.off .tl i{background:#B4B2A9}
+      .day.skip{background:rgba(219,68,55,.1)}.day.skip .num{text-decoration:line-through;color:var(--error-color,#db4437)}
+      .legend{display:flex;gap:14px;font-size:11px;color:var(--secondary-text-color);margin:10px 0 2px}
+      .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+      .lg.on{background:#5DCAA5}.lg.sk{background:rgba(219,68,55,.45)}.lg.of{background:#B4B2A9}
+      .err{color:var(--error-color,#db4437)}
+    </style>`;
+  }
+}
+
+// -------------------------------------------------------------------- Übersicht
+class HaaUebersichtCard extends HaaBaseCard {
+  _update(force) {
+    if (!this._config || !this._hass) return;
+    const groups = haaGroups(this._hass);
+    const ids = [];
+    for (const g of groups) for (const o of g.a.ausgaenge_details || []) ids.push(o.rueckmeldung_entitaet);
+    const key = groups.map((g) => g.id + JSON.stringify(g.a)).join("|") + ids.map((i) => (i && this._hass.states[i] ? this._hass.states[i].state : "")).join();
+    if (!force && key === this._lastKey) return;
+    this._lastKey = key;
+    this._render(groups);
+  }
+  _click(ev) {
+    const el = this._el(ev);
+    if (el && el.dataset.info) this._info(el.dataset.info);
+  }
+  _change() {}
+  _render(groups) {
+    const hass = this._hass;
+    const fmt = (iso) => {
+      if (!iso) return "–";
+      const d = new Date(iso);
+      return `${HAA_DAYS[(d.getDay() + 6) % 7]} ${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`;
+    };
+    const rows = groups
+      .map((g) => {
+        const a = g.a;
+        const mode = (a.betriebsart_entitaet && hass.states[a.betriebsart_entitaet]?.state) || a.betriebsart;
+        const flags = [
+          a.angehalten ? '<span class="tag err">angehalten</span>' : "",
+          (a.ausgaenge_details || []).some((o) => o.stoerung) ? '<span class="tag err">Störung</span>' : "",
+          (a.wiederholung?.intervall || 1) > 1 ? `<span class="tag">alle ${a.wiederholung.intervall} Wo.</span>` : "",
+          haaCan(hass, a) ? "" : '<span class="tag">nur Ansicht</span>',
+        ].join("");
+        const outs = (a.ausgaenge_details || [])
+          .map((o) => {
+            const fb = o.rueckmeldung_entitaet ? hass.states[o.rueckmeldung_entitaet] : null;
+            const ist = fb ? fb.state : null;
+            const on = (ist ?? (o.soll ? "on" : "off")) === "on";
+            const cls = o.stoerung ? "err" : on ? "ein" : "aus";
+            return `<div class="orow" data-info="${haaEsc(o.soll_entitaet || "")}">
+              <span class="oname"><ha-icon icon="mdi:power-socket-de"></ha-icon>${haaEsc(o.name)}</span>
+              <span class="om">${haaEsc(HAA_MODE_TEXT[o.modus] || o.modus)}${o.modus === "gruppe" ? "" : " (eigen)"}</span>
+              <span class="ost ${cls}"><span class="dot"></span>${o.stoerung ? "Störung" : on ? "ein" : "aus"}</span></div>`;
+          })
+          .join("");
+        return `<div class="grp">
+          <div class="gh" data-info="${haaEsc(g.id)}"><span class="gname">${haaEsc(g.name)}</span>${flags}
+            <span class="gm">${haaEsc(HAA_MODE_TEXT[mode] || mode)}</span></div>
+          <div class="gsub">Zeitplan ${a.zeitplan_soll ? "EIN" : "AUS"} – ${haaEsc(a.zeitplan_grund || "")} · nächster Wechsel ${fmt(a.naechster_wechsel)}</div>
+          ${outs || '<div class="msg">keine Steckdose</div>'}</div>`;
+      })
+      .join("");
+    const total = groups.reduce((n, g) => n + (g.a.ausgaenge_details || []).length, 0);
+    this.shadowRoot.innerHTML = `<ha-card><div class="pad">
+      <div class="hdr"><ha-icon icon="mdi:view-list-outline"></ha-icon><span class="ttl">${haaEsc(this._config.title || "Übersicht")}</span>
+        <span class="msg">${groups.length} Gruppen · ${total} Steckdosen</span></div>
+      ${rows || '<div class="msg">Noch keine Gruppe vorhanden.</div>'}</div></ha-card><style>${HAA_BASE_STYLE}
+      .grp{padding:10px 0;border-top:1px solid var(--divider-color)}.grp:first-of-type{border-top:none;padding-top:0}
+      .gh{display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:pointer}
+      .gname{font-weight:500;font-size:15px}.gm{margin-left:auto;font-size:13px;font-weight:500}
+      .tag{font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--divider-color);color:var(--secondary-text-color)}
+      .tag.err{background:var(--error-color,#db4437);border-color:var(--error-color,#db4437);color:#fff}
+      .gsub{font-size:12px;color:var(--secondary-text-color);margin:3px 0 6px}
+      .orow{display:grid;grid-template-columns:minmax(0,1fr) auto 70px;gap:10px;align-items:center;padding:4px 0 4px 6px;cursor:pointer;font-size:14px}
+      .oname{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .oname ha-icon{--mdc-icon-size:18px;color:var(--secondary-text-color)}
+      .om{font-size:12px;color:var(--secondary-text-color)}
+      .ost{display:flex;align-items:center;justify-content:flex-end;font-weight:500;font-size:13px}
+      .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:#B4B2A9}
+      .ost.ein .dot{background:var(--success-color,#43a047)}.ost.err{color:var(--error-color,#db4437)}.ost.err .dot{background:var(--error-color,#db4437)}
+    </style>`;
+  }
+}
+
+// -------------------------------------------------------------------- Protokoll
+const HAA_TYPEN = [
+  ["schalten", "Schalten", "mdi:power"],
+  ["modus", "Modus", "mdi:toggle-switch-variant"],
+  ["einstellung", "Einstellung", "mdi:cog-outline"],
+  ["fehler", "Fehler", "mdi:alert-circle-outline"],
+  ["stopp", "Stopp", "mdi:alert-octagon"],
+  ["info", "Info", "mdi:information-outline"],
+];
+class HaaProtokollCard extends HaaBaseCard {
+  connectedCallback() {
+    this._timer = setInterval(() => this._poll(), 10000);
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+  }
+  _update(force) {
+    if (!this._config || !this._hass) return;
+    if (!this._typen) this._typen = new Set(HAA_TYPEN.map((t) => t[0]));
+    if (!this._anzahl) this._anzahl = this._config.anzahl || 50;
+    const groups = haaGroups(this._hass);
+    const sel = this._config.entity ? this._config.entity : this._sel !== undefined ? this._sel : "";
+    const key = sel + "|" + groups.map((g) => g.id).join();
+    if (!force && key === this._lastKey) return;
+    this._lastKey = key;
+    this._groups = groups;
+    this._selId = sel;
+    this._load();
+  }
+  _entryId() {
+    const s = this._selId && this._hass.states[this._selId];
+    return s ? s.attributes.eintrag_id : null;
+  }
+  async _load() {
+    const req = (this._req = (this._req || 0) + 1);
+    try {
+      const res = await this._hass.callWS({ type: `${HAA_DOMAIN}/protokoll`, eintrag_id: this._entryId(), anzahl: this._anzahl });
+      if (req !== this._req) return;
+      this._data = res;
+    } catch (e) {
+      this._data = { fehler: (e && e.message) || String(e) };
+    }
+    this._render();
+  }
+  async _poll() {
+    if (!this._hass || !this._data || this._data.fehler) return;
+    try {
+      const res = await this._hass.callWS({ type: `${HAA_DOMAIN}/protokoll`, eintrag_id: this._entryId(), anzahl: 1 });
+      if (res.seq !== this._data.seq) this._load();
+    } catch (e) {
+      /* nächster Versuch beim nächsten Intervall */
+    }
+  }
+  _click(ev) {
+    const el = this._el(ev);
+    if (!el) return;
+    if (el.dataset.typ) {
+      const t = el.dataset.typ;
+      if (this._typen.has(t)) this._typen.delete(t);
+      else this._typen.add(t);
+      this._render();
+    } else if (el.dataset.more) {
+      this._anzahl = Math.min(1000, this._anzahl + 100);
+      this._load();
+    }
+  }
+  _change(ev) {
+    if (ev.target.dataset.group !== undefined) {
+      this._sel = ev.target.value;
+      this._update(true);
+    }
+  }
+  _render() {
+    const D = this._data;
+    const head = `<div class="hdr"><ha-icon icon="mdi:history"></ha-icon><span class="ttl">${haaEsc(this._config.title || "Protokoll")}</span>
+      ${this._groupSelect(this._groups || [], this._selId, true)}</div>
+      <div class="chips">${HAA_TYPEN.map(([k, n]) => `<button class="chip ${this._typen.has(k) ? "on" : ""}" data-typ="${k}">${n}</button>`).join("")}</div>`;
+    let body = "";
+    if (!D) body = '<div class="msg">Lade …</div>';
+    else if (D.fehler) body = `<div class="msg">Fehler: ${haaEsc(D.fehler)}</div>`;
+    else {
+      const icon = Object.fromEntries(HAA_TYPEN.map(([k, , i]) => [k, i]));
+      let lastDay = "";
+      const list = D.eintraege
+        .filter((e) => this._typen.has(e.typ))
+        .map((e) => {
+          const d = new Date(e.t);
+          const day = d.toLocaleDateString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+          const sep = day !== lastDay ? `<div class="dsep">${day}</div>` : "";
+          lastDay = day;
+          return `${sep}<div class="e ${e.typ}"><ha-icon icon="${icon[e.typ] || "mdi:circle-small"}"></ha-icon>
+            <span class="tm">${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+            <span class="tx"><b>${haaEsc(e.g)}${e.a ? " / " + haaEsc(e.a) : ""}</b> ${haaEsc(e.text)}${e.benutzer ? ` <i>· ${haaEsc(e.benutzer)}</i>` : ""}</span></div>`;
+        })
+        .join("");
+      const more = D.eintraege.length >= this._anzahl && this._anzahl < 1000
+        ? `<button class="chip" data-more="1">Ältere laden</button>` : "";
+      body = `<div class="list">${list || '<div class="msg">Keine Einträge.</div>'}</div>
+        <div class="foot"><span class="msg">${D.eintraege.length} von ${D.gesamt} Einträgen (max. 1000 gespeichert)</span>${more}</div>`;
+    }
+    const scroll = this.shadowRoot.querySelector(".list");
+    const top = scroll ? scroll.scrollTop : 0;
+    this.shadowRoot.innerHTML = `<ha-card><div class="pad">${head}${body}</div></ha-card><style>${HAA_BASE_STYLE}
+      .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+      .list{max-height:${Number(this._config.hoehe) || 420}px;overflow:auto}
+      .dsep{font-size:11px;font-weight:500;color:var(--secondary-text-color);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.03em}
+      .e{display:grid;grid-template-columns:20px 64px minmax(0,1fr);gap:6px;align-items:start;font-size:13px;padding:3px 0}
+      .e ha-icon{--mdc-icon-size:16px;color:var(--secondary-text-color)}
+      .tm{color:var(--secondary-text-color);font-variant-numeric:tabular-nums}
+      .tx b{font-weight:500}.tx i{color:var(--secondary-text-color);font-style:normal}
+      .e.fehler ha-icon,.e.stopp ha-icon,.e.stopp .tx{color:var(--error-color,#db4437)}
+      .foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+    </style>`;
+    const ns = this.shadowRoot.querySelector(".list");
+    if (ns) ns.scrollTop = top;
+  }
+}
+
+for (const [tag, cls, name, desc] of [
+  ["hand-auto-aus-kalender-card", HaaKalenderCard, "Hand Automatik Aus – Kalender", "Monatsansicht einer Gruppe, Tage auslassen."],
+  ["hand-auto-aus-uebersicht-card", HaaUebersichtCard, "Hand Automatik Aus – Übersicht", "Alle Gruppen und Steckdosen auf einen Blick."],
+  ["hand-auto-aus-protokoll-card", HaaProtokollCard, "Hand Automatik Aus – Protokoll", "Schaltvorgänge, Änderungen und Fehler."],
+]) {
+  if (!customElements.get(tag)) {
+    customElements.define(tag, cls);
+    window.customCards = window.customCards || [];
+    window.customCards.push({ type: tag, name, description: desc, preview: false });
+  }
 }

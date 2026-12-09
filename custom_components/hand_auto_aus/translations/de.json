@@ -30,12 +30,16 @@
           "resend_hand": "KNX stündlich senden in „Hand Ein“",
           "resend_auto": "KNX stündlich senden in „Automatik“",
           "resend_aus": "KNX stündlich senden in „Aus“",
-          "resend_minute": "Minute der vollen Stunde für das stündliche Senden"
+          "resend_minute": "Minute der vollen Stunde für das stündliche Senden",
+          "erlaubte_benutzer": "Benutzer, die ändern dürfen",
+          "fehlerstopp": "Ausführung anhalten nach Fehlern in Folge"
         },
         "data_description": {
           "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll.",
           "calendars": "z. B. lokaler Kalender „Urlaub“.",
-          "resend_minute": "Bei mehreren Ausgängen verschiedene Minuten wählen."
+          "resend_minute": "Bei mehreren Ausgängen verschiedene Minuten wählen.",
+          "erlaubte_benutzer": "Leer = alle Benutzer. Admins und Automationen dürfen immer. Alle anderen sehen die Gruppe nur.",
+          "fehlerstopp": "0 = nie anhalten. Gezählt werden fehlgeschlagenes Senden und fehlende Rückmeldung."
         },
         "description": "Gilt für alle Ausgänge der Gruppe. Ausgänge selbst änderst du an der Integration unter dem jeweiligen Ausgang."
       }
@@ -83,6 +87,9 @@
       },
       "ausgang_stoerung": {
         "name": "Störung"
+      },
+      "angehalten": {
+        "name": "Angehalten"
       }
     },
     "time": {
@@ -214,6 +221,62 @@
       },
       "abort": {
         "reconfigure_successful": "Ausgang geändert."
+      }
+    }
+  },
+  "services": {
+    "wiederholung_setzen": {
+      "name": "Wiederholung setzen",
+      "description": "Alle N Wochen, Startwoche und Gültigkeitszeitraum einer Gruppe.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Gruppe",
+          "description": "Die Gruppe (Integrationseintrag)."
+        },
+        "intervall": {
+          "name": "Alle N Wochen",
+          "description": "1 = jede Woche."
+        },
+        "startwoche": {
+          "name": "Startwoche",
+          "description": "Ein Tag der ersten aktiven Woche."
+        },
+        "gueltig_ab": {
+          "name": "Gültig ab",
+          "description": "Datum JJJJ-MM-TT, leer = unbegrenzt."
+        },
+        "gueltig_bis": {
+          "name": "Gültig bis",
+          "description": "Datum JJJJ-MM-TT, leer = unbegrenzt."
+        }
+      }
+    },
+    "tag_auslassen": {
+      "name": "Tag auslassen",
+      "description": "Einen Tag für die Automatik auslassen oder wieder freigeben.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Gruppe",
+          "description": "Die Gruppe (Integrationseintrag)."
+        },
+        "datum": {
+          "name": "Datum",
+          "description": "Der Tag."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "hinzufuegen = auslassen, entfernen = freigeben, umschalten."
+        }
+      }
+    },
+    "fortsetzen": {
+      "name": "Fortsetzen",
+      "description": "Nach einem Fehlerstopp wieder schalten.",
+      "fields": {
+        "eintrag_id": {
+          "name": "Gruppe",
+          "description": "Die Gruppe (Integrationseintrag)."
+        }
       }
     }
   }

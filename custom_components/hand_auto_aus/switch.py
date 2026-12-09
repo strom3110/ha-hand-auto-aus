@@ -12,7 +12,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import HandAutoAusConfigEntry
 from .const import MONTH_KEYS, WEEKDAY_KEYS
-from .entity import HandAutoAusEntity
+from .entity import HandAutoAusEntity, _user
 
 
 async def async_setup_entry(
@@ -39,11 +39,16 @@ class TagSchalter(HandAutoAusEntity, SwitchEntity, RestoreEntity):
         self._kind = kind
         self._attr_icon = "mdi:calendar-week" if kind == "weekday" else "mdi:calendar-month"
 
-    def _set(self, value: bool, apply: bool = True) -> None:
+    def _set(self, value: bool, apply: bool = True, user_id: str | None = None) -> None:
         if self._kind == "weekday":
-            self.controller.set_weekday(self._key, value, apply)
+            self.controller.set_weekday(self._key, value, apply, user_id)
         else:
-            self.controller.set_month(self._key, value, apply)
+            self.controller.set_month(self._key, value, apply, user_id)
+
+    async def _set_checked(self, value: bool) -> None:
+        user_id = _user(self)
+        await self.controller.async_check_user(user_id)
+        self._set(value, user_id=user_id)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -57,7 +62,7 @@ class TagSchalter(HandAutoAusEntity, SwitchEntity, RestoreEntity):
         return store[self._key]
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        self._set(True)
+        await self._set_checked(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        self._set(False)
+        await self._set_checked(False)

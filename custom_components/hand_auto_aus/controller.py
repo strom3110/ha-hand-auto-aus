@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 import logging
 from typing import Any
 
@@ -17,6 +17,7 @@ from homeassistant.core import (
     HomeAssistant,
     callback,
 )
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -27,8 +28,10 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CAL_LOGIC_ONLY,
     CONF_CALENDAR_LOGIC,
+    CONF_ALLOWED_USERS,
     CONF_CALENDARS,
     CONF_CHECK_FEEDBACK,
+    CONF_ERROR_STOP,
     CONF_FEEDBACK_RETRIES,
     CONF_FEEDBACK_WAIT,
     CONF_KNX_ADDRESS,
@@ -54,11 +57,32 @@ from .const import (
     OUTPUT_MODES,
     STARTUP_DELAY,
     SUBENTRY_AUSGANG,
+    WDH_DEFAULT,
     WEEKDAY_KEYS,
     WEEKEND_PREFIX,
     WEEKEND_TIME_KEYS,
     WINDOWS,
 )
+from .protokoll import (
+    TYP_EINSTELLUNG,
+    TYP_FEHLER,
+    TYP_INFO,
+    TYP_MODUS,
+    TYP_SCHALTEN,
+    TYP_STOPP,
+    get_protokoll,
+    group_store,
+)
+
+MODE_TEXT = {
+    MODE_GRUPPE: "Wie Gruppe",
+    MODE_HAND: "Hand Ein",
+    MODE_AUTO: "Automatik",
+    MODE_AUS: "Aus",
+    MODE_MANUELL: "Manuell",
+}
+DAY_TEXT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+NEXT_CHANGE_DAYS = 400  # reicht auch für „alle 52 Wochen“
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -99,6 +123,30 @@ class _Listeners:
     def _notify(self) -> None:
         for cb in list(self._listeners):
             cb()
+
+
+_TRIGGER_TEXT = {
+    "start": "Start",
+    "modus": "Modus geändert",
+    "gruppenmodus": "Betriebsart der Gruppe",
+    "zeitplan": "Zeitplan",
+    "fortsetzen": "fortgesetzt",
+}
+
+
+def _iso(value: Any) -> date | None:
+    if not value:
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _monday(d: date) -> date:
+    return d - timedelta(days=d.weekday())
 
 
 # =============================================================================
@@ -160,15 +208,21 @@ class OutputController(_Listeners):
         if mode in OUTPUT_MODES:
             self.own_mode = mode
 
-    async def async_set_mode(self, mode: str) -> None:
+    async def async_set_mode(self, mode: str, user_id: str | None = None) -> None:
         if mode not in OUTPUT_MODES:
             raise ValueError(mode)
+        await self.group.async_check_user(user_id)
+        if mode != self.own_mode:
+            self.group.log(TYP_MODUS, f"Modus → {MODE_TEXT[mode]}", self.name, user_id)
         self.own_mode = mode
         await self.async_apply("modus")
 
     def compute(self) -> bool | None:
         mode = self.effective_mode
         suffix = " (Gruppe)" if self.own_mode == MODE_GRUPPE else ""
+        if self.group.halted and mode != MODE_MANUELL:
+            self.reason = "Angehalten nach Fehlern – HA schaltet nicht"
+            return None
         if mode == MODE_HAND:
             self.desired, self.reason = True, "Hand Ein" + suffix
         elif mode == MODE_AUS:
@@ -200,11 +254,19 @@ class OutputController(_Listeners):
             desired = self.compute()
             self._notify()
             self.group._notify()
-            if desired is None:  # Manuell
+            if desired is None:  # Manuell oder angehalten
                 return
+            changed = desired != self._last_applied
             self._last_applied = desired
             _LOGGER.debug("%s: %s -> %s (%s)", self.name, trigger, desired, self.reason)
+            if not resend and (changed or trigger != "zeitplan"):
+                self.group.log(
+                    TYP_SCHALTEN,
+                    f"{'Ein' if desired else 'Aus'} – {self.reason} ({_TRIGGER_TEXT.get(trigger, trigger)})",
+                    self.name,
+                )
 
+            ok = True
             if not resend and self.output_entities:
                 try:
                     await self.hass.services.async_call(
@@ -213,19 +275,30 @@ class OutputController(_Listeners):
                         {"entity_id": self.output_entities},
                         blocking=True,
                     )
-                except Exception:  # noqa: BLE001
+                except Exception as err:  # noqa: BLE001
                     _LOGGER.exception("%s: Schalten der Entitäten fehlgeschlagen", self.name)
+                    ok = False
+                    await self.group.async_report_error(self, f"Entitäten schalten fehlgeschlagen: {err}")
 
             addresses = self.knx_addresses
             if addresses:
                 if self._fb_task and not self._fb_task.done():
                     self._fb_task.cancel()
                 if await self._knx_send(addresses, desired):
-                    self._fb_task = self.group.entry.async_create_background_task(
-                        self.hass,
-                        self._check_feedback(addresses, desired),
-                        f"{DOMAIN}_feedback_{self.subentry_id}",
+                    if self.feedback_entity and self.group.opt(CONF_CHECK_FEEDBACK):
+                        self._fb_task = self.group.entry.async_create_background_task(
+                            self.hass,
+                            self._check_feedback(addresses, desired),
+                            f"{DOMAIN}_feedback_{self.subentry_id}",
+                        )
+                        return
+                else:
+                    ok = False
+                    await self.group.async_report_error(
+                        self, f"KNX-Senden an {', '.join(addresses)} fehlgeschlagen"
                     )
+            if ok:
+                self.group.report_ok()
 
     async def _knx_send(self, addresses: list[str], desired: bool) -> bool:
         if not self.hass.services.has_service("knx", "send"):
@@ -284,8 +357,10 @@ class OutputController(_Listeners):
 
         for attempt in range(retries + 1):
             if await self._wait_for_state(fb, target, wait):
+                self.group.report_ok()
                 if self.feedback_problem:
                     self._set_problem(False)
+                    self.group.log(TYP_INFO, "Rückmeldung wieder in Ordnung", self.name)
                     await self.hass.services.async_call(
                         "persistent_notification", "dismiss",
                         {"notification_id": notification_id},
@@ -298,6 +373,11 @@ class OutputController(_Listeners):
         self._set_problem(True)
         state = self.hass.states.get(fb)
         _LOGGER.warning("%s: Rückmeldung %s blieb %s", self.name, fb, state and state.state)
+        await self.group.async_report_error(
+            self,
+            f"Rückmeldung fehlt: Soll {'EIN' if desired else 'AUS'}, "
+            f"{fb} = {state.state if state else 'unbekannt'}",
+        )
         if self.group.opt(CONF_NOTIFY):
             await self.hass.services.async_call(
                 "persistent_notification",
@@ -345,6 +425,12 @@ class HandAutoAusController(_Listeners):
         self.months: dict[str, bool] = {
             k: str(i + 1) in opt_months for i, k in enumerate(MONTH_KEYS)
         }
+        self.wdh: dict[str, Any] = dict(WDH_DEFAULT)
+        self.halted: bool = False
+        self.error_count: int = 0
+        self._store = group_store(hass, entry.entry_id)
+        self._log = get_protokoll(hass)
+        self._next_cache: tuple[Any, Any] | None = None
         self.outputs: dict[str, OutputController] = {
             sid: OutputController(self, sub)
             for sid, sub in entry.subentries.items()
@@ -354,6 +440,172 @@ class HandAutoAusController(_Listeners):
     # ------------------------------------------------------------------ Optionen
     def opt(self, key: str) -> Any:
         return self.entry.options.get(key, DEFAULTS.get(key))
+
+    # ------------------------------------------------------- Speicher, Protokoll
+    async def async_load_store(self) -> None:
+        data = await self._store.async_load() or {}
+        wdh = {**WDH_DEFAULT, **(data.get("wiederholung") or {})}
+        wdh["ausnahmen"] = sorted(set(wdh.get("ausnahmen") or []))
+        self.wdh = wdh
+        self.halted = bool(data.get("angehalten"))
+        self.error_count = int(data.get("fehler") or 0)
+
+    @callback
+    def _save(self) -> None:
+        self._store.async_delay_save(
+            lambda: {
+                "wiederholung": self.wdh,
+                "angehalten": self.halted,
+                "fehler": self.error_count,
+            },
+            1,
+        )
+
+    @callback
+    def log(
+        self, typ: str, text: str, ausgang: str | None = None, user_id: str | None = None
+    ) -> None:
+        self._log.add(self.entry.entry_id, self.entry.title, typ, text, ausgang, user_id)
+
+    # ------------------------------------------------------------------ Rechte
+    @property
+    def allowed_users(self) -> list[str]:
+        return _as_list(self.opt(CONF_ALLOWED_USERS))
+
+    async def async_check_user(self, user_id: str | None) -> None:
+        """Änderung erlaubt? System/Automationen (ohne Benutzer) und Admins immer."""
+        allowed = self.allowed_users
+        if user_id is None or not allowed or user_id in allowed:
+            return
+        user = await self.hass.auth.async_get_user(user_id)
+        if user is not None and user.is_admin:
+            return
+        name = user.name if user else user_id
+        self.log(TYP_FEHLER, f"Änderung abgelehnt: {name} hat keine Berechtigung", user_id=user_id)
+        raise HomeAssistantError(
+            f"Keine Berechtigung: {name} darf die Gruppe „{self.entry.title}“ nicht ändern."
+        )
+
+    # -------------------------------------------------------------- Fehlerstopp
+    @callback
+    def report_ok(self) -> None:
+        if self.error_count:
+            self.error_count = 0
+            self._save()
+
+    async def async_report_error(self, out: OutputController, text: str) -> None:
+        self.error_count += 1
+        self.log(TYP_FEHLER, f"{text} (Fehler {self.error_count} in Folge)", out.name)
+        limit = int(self.opt(CONF_ERROR_STOP) or 0)
+        if limit and self.error_count >= limit and not self.halted:
+            self.halted = True
+            self.log(
+                TYP_STOPP,
+                f"Ausführung angehalten nach {self.error_count} Fehlern in Folge",
+            )
+            for o in self.outputs.values():
+                o.compute()
+                o._notify()
+            await self.hass.services.async_call(
+                "persistent_notification",
+                "create",
+                {
+                    "title": f"{self.entry.title}: Ausführung angehalten",
+                    "message": (
+                        f"Nach {self.error_count} Fehlern in Folge schaltet die Gruppe "
+                        f"„{self.entry.title}“ nicht mehr. Letzter Fehler ({out.name}): {text}. "
+                        "Ursache beheben und in der Karte „Fortsetzen“ drücken."
+                    ),
+                    "notification_id": f"{DOMAIN}_stopp_{self.entry.entry_id}",
+                },
+            )
+        self._save()
+        self._notify()
+
+    async def async_resume(self, user_id: str | None = None) -> None:
+        await self.async_check_user(user_id)
+        was = self.halted
+        self.halted = False
+        self.error_count = 0
+        self._save()
+        if was:
+            self.log(TYP_STOPP, "Ausführung fortgesetzt", user_id=user_id)
+            await self.hass.services.async_call(
+                "persistent_notification",
+                "dismiss",
+                {"notification_id": f"{DOMAIN}_stopp_{self.entry.entry_id}"},
+            )
+        self._compute()
+        self._notify()
+        await asyncio.gather(*(o.async_apply("fortsetzen") for o in self.outputs.values()))
+
+    # -------------------------------------------------------------- Wiederholung
+    async def async_set_wiederholung(
+        self, user_id: str | None = None, **changes: Any
+    ) -> None:
+        """intervall, referenz, ab, bis ändern (None/'' löscht ab, bis)."""
+        await self.async_check_user(user_id)
+        wdh = dict(self.wdh)
+        texts = []
+        if "intervall" in changes and changes["intervall"] is not None:
+            n = max(1, min(52, int(changes["intervall"])))
+            if n != wdh["intervall"]:
+                wdh["intervall"] = n
+                texts.append("jede Woche" if n == 1 else f"alle {n} Wochen")
+                if n > 1 and not changes.get("referenz") and not wdh.get("referenz"):
+                    wdh["referenz"] = _monday(dt_util.now().date()).isoformat()
+        if changes.get("referenz"):
+            ref = _iso(changes["referenz"])
+            if ref is None:
+                raise HomeAssistantError("Ungültiges Datum für die Startwoche")
+            wdh["referenz"] = _monday(ref).isoformat()
+            texts.append(f"Startwoche {_monday(ref).strftime('%d.%m.%Y')}")
+        for key, label in (("ab", "gültig ab"), ("bis", "gültig bis")):
+            if key in changes:
+                raw = changes[key]
+                val = _iso(raw)
+                if raw not in (None, "") and val is None:
+                    raise HomeAssistantError(f"Ungültiges Datum für {label}")
+                new = val.isoformat() if val else None
+                if new != wdh.get(key):
+                    wdh[key] = new
+                    texts.append(f"{label} {val.strftime('%d.%m.%Y') if val else '–'}")
+        if wdh.get("ab") and wdh.get("bis") and wdh["ab"] > wdh["bis"]:
+            raise HomeAssistantError("„Gültig ab“ liegt nach „Gültig bis“")
+        if not texts:
+            return
+        self.wdh = wdh
+        self._save()
+        self.log(TYP_EINSTELLUNG, "Wiederholung: " + ", ".join(texts), user_id=user_id)
+        self._settings_changed()
+
+    async def async_set_ausnahme(
+        self, day: Any, aktion: str = "umschalten", user_id: str | None = None
+    ) -> None:
+        """Einen Tag auslassen (hinzufuegen), wieder freigeben (entfernen) oder umschalten."""
+        await self.async_check_user(user_id)
+        d = _iso(day)
+        if d is None:
+            raise HomeAssistantError("Ungültiges Datum")
+        key = d.isoformat()
+        current = set(self.wdh.get("ausnahmen") or [])
+        add = key not in current if aktion == "umschalten" else aktion == "hinzufuegen"
+        if add == (key in current):
+            return
+        if add:
+            current.add(key)
+        else:
+            current.discard(key)
+        # Vergangene Ausnahmen aufräumen (älter als 60 Tage)
+        limit = (dt_util.now().date() - timedelta(days=60)).isoformat()
+        self.wdh = {**self.wdh, "ausnahmen": sorted(x for x in current if x >= limit)}
+        self._save()
+        self.log(
+            TYP_EINSTELLUNG,
+            f"{d.strftime('%d.%m.%Y')} {'ausgelassen' if add else 'wieder freigegeben'}",
+            user_id=user_id,
+        )
+        self._settings_changed()
 
     @property
     def schedule_entity(self) -> str | None:
@@ -386,23 +638,52 @@ class HandAutoAusController(_Listeners):
             self.mode = mode
 
     @callback
-    def set_time(self, key: str, value: time, apply: bool = True) -> None:
+    def set_time(
+        self, key: str, value: time, apply: bool = True, user_id: str | None = None
+    ) -> None:
+        old = self.times.get(key)
         self.times[key] = value
         if apply:
+            if old != value:
+                profil = "Wochenende" if key.startswith(WEEKEND_PREFIX) else "Werktag"
+                nr = key.removeprefix(WEEKEND_PREFIX).split("_")[1]
+                art = "Ein" if key.endswith("_ein") else "Aus"
+                self.log(
+                    TYP_EINSTELLUNG,
+                    f"{profil} Zeit {nr} {art}: {old.strftime('%H:%M') if old else '–'} → {value.strftime('%H:%M')}",
+                    user_id=user_id,
+                )
             self._settings_changed()
         else:
             self._restored_times.add(key)
 
     @callback
-    def set_weekday(self, key: str, value: bool, apply: bool = True) -> None:
+    def set_weekday(
+        self, key: str, value: bool, apply: bool = True, user_id: str | None = None
+    ) -> None:
+        old = self.weekdays.get(key)
         self.weekdays[key] = value
         if apply:
+            if old != value:
+                self.log(
+                    TYP_EINSTELLUNG,
+                    f"{key.capitalize()} {'aktiv' if value else 'frei'}",
+                    user_id=user_id,
+                )
             self._settings_changed()
 
     @callback
-    def set_month(self, key: str, value: bool, apply: bool = True) -> None:
+    def set_month(
+        self, key: str, value: bool, apply: bool = True, user_id: str | None = None
+    ) -> None:
+        old = self.months.get(key)
         self.months[key] = value
         if apply:
+            if old != value:
+                name = "März" if key == "maerz" else key.capitalize()
+                self.log(
+                    TYP_EINSTELLUNG, f"{name} {'aktiv' if value else 'aus'}", user_id=user_id
+                )
             self._settings_changed()
 
     @callback
@@ -501,6 +782,7 @@ class HandAutoAusController(_Listeners):
     @callback
     def _settings_changed(self) -> None:
         """Zeitplan neu bewerten; nur Automatik-Ausgänge mit geändertem Soll schalten."""
+        self._next_cache = None
         self._compute()
         self._notify()
         for out in self.outputs.values():
@@ -515,9 +797,12 @@ class HandAutoAusController(_Listeners):
             if out.resend_wanted:
                 self._schedule(out, "wiederholung", resend=True)
 
-    async def async_set_mode(self, mode: str) -> None:
+    async def async_set_mode(self, mode: str, user_id: str | None = None) -> None:
         if mode not in MODES:
             raise ValueError(mode)
+        await self.async_check_user(user_id)
+        if mode != self.mode:
+            self.log(TYP_MODUS, f"Betriebsart → {MODE_TEXT[mode]}", user_id=user_id)
         self.mode = mode
         self._compute()
         self._notify()
@@ -531,20 +816,37 @@ class HandAutoAusController(_Listeners):
         prefix = WEEKEND_PREFIX if weekday % 7 >= 5 else ""
         return [(self.times[prefix + a], self.times[prefix + b]) for a, b in WINDOWS]
 
+    def day_reason(self, d: date, weekdays: bool = True) -> str | None:
+        """Warum ist der Tag gesperrt? None = Tag ist frei für die Automatik."""
+        w = self.wdh
+        if (ab := _iso(w.get("ab"))) and d < ab:
+            return f"gültig erst ab {ab.strftime('%d.%m.%Y')}"
+        if (bis := _iso(w.get("bis"))) and d > bis:
+            return f"Gültigkeit endete am {bis.strftime('%d.%m.%Y')}"
+        if d.isoformat() in (w.get("ausnahmen") or []):
+            return "Tag ausgelassen"
+        n = int(w.get("intervall") or 1)
+        if n > 1:
+            ref = _iso(w.get("referenz")) or _monday(d)
+            if ((_monday(d) - _monday(ref)).days // 7) % n:
+                return f"Woche ausgelassen (alle {n} Wochen)"
+        if weekdays and self.uses_own_times and not self.weekdays[WEEKDAY_KEYS[d.weekday()]]:
+            return f"{DAY_TEXT[d.weekday()]} ist frei"
+        return None
+
     def _window_active(self, now: datetime) -> bool:
         """Liegt 'now' in einem Zeitfenster? Fenster über Mitternacht gehören zum Starttag."""
         t = now.time().replace(tzinfo=None)
-        wd = now.weekday()
-        day_ok = lambda d: self.weekdays[WEEKDAY_KEYS[d % 7]]  # noqa: E731
-        if day_ok(wd):
-            for on, off in self._windows(wd):
+        today = now.date()
+        if self.day_reason(today) is None:
+            for on, off in self._windows(today.weekday()):
                 if on == off:
                     continue
                 if (on < off and on <= t < off) or (on > off and t >= on):
                     return True
-        prev = (wd - 1) % 7
-        if day_ok(prev):
-            for on, off in self._windows(prev):
+        prev = today - timedelta(days=1)
+        if self.day_reason(prev) is None:
+            for on, off in self._windows(prev.weekday()):
                 if on > off and t < off:
                     return True
         return False
@@ -564,7 +866,9 @@ class HandAutoAusController(_Listeners):
         if self.uses_own_times:
             if self._window_active(now):
                 return True, "Schaltzeit aktiv"
-            return False, "außerhalb der Schaltzeit"
+            return False, self.day_reason(now.date()) or "außerhalb der Schaltzeit"
+        if reason := self.day_reason(now.date()):
+            return False, reason
         if hass.states.is_state(self.schedule_entity, STATE_ON):
             return True, "Zeitplan aktiv"
         return False, "außerhalb der Schaltzeit"
@@ -579,6 +883,8 @@ class HandAutoAusController(_Listeners):
             self.desired, self.reason = self.auto_desired, self.auto_reason
         else:
             self.desired, self.reason = None, "Manuell – HA schaltet nicht"
+        if self.halted and self.mode != MODE_MANUELL:
+            self.desired, self.reason = None, "Angehalten nach Fehlern – HA schaltet nicht"
 
     # --------------------------------------------------------------- Anzeige
     @property
@@ -588,9 +894,16 @@ class HandAutoAusController(_Listeners):
             state = self.hass.states.get(self.schedule_entity)
             return state.attributes.get("next_event") if state else None
         now = dt_util.now().replace(second=0, microsecond=0)
+        if self._next_cache and self._next_cache[0] == now:
+            return self._next_cache[1]
+        result = self._next_change(now)
+        self._next_cache = (now, result)
+        return result
+
+    def _next_change(self, now: datetime) -> Any:
         current, _ = self._auto_at(now)
         candidates: set[datetime] = set()
-        for day in range(9):
+        for day in range(NEXT_CHANGE_DAYS):
             date = (now + timedelta(days=day)).date()
             candidates.add(dt_util.as_local(dt_util.start_of_local_day(date)))
             for t in self.times.values():

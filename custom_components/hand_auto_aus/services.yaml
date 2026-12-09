@@ -1,0 +1,48 @@
+wiederholung_setzen:
+  fields:
+    eintrag_id:
+      required: true
+      selector:
+        config_entry:
+          integration: hand_auto_aus
+    intervall:
+      selector:
+        number:
+          min: 1
+          max: 52
+          mode: box
+    startwoche:
+      selector:
+        date:
+    gueltig_ab:
+      selector:
+        text:
+    gueltig_bis:
+      selector:
+        text:
+tag_auslassen:
+  fields:
+    eintrag_id:
+      required: true
+      selector:
+        config_entry:
+          integration: hand_auto_aus
+    datum:
+      required: true
+      selector:
+        date:
+    aktion:
+      default: umschalten
+      selector:
+        select:
+          options:
+            - hinzufuegen
+            - entfernen
+            - umschalten
+fortsetzen:
+  fields:
+    eintrag_id:
+      required: true
+      selector:
+        config_entry:
+          integration: hand_auto_aus

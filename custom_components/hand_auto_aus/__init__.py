@@ -22,7 +22,9 @@ from .const import (
     SUBENTRY_AUSGANG,
     VERSION,
 )
+from .api import async_register
 from .controller import HandAutoAusController
+from .protokoll import get_protokoll, group_store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,8 +41,10 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Dashboard-Karte bereitstellen (ohne manuelle Ressource)."""
-    if getattr(hass, "http", None) is None:  # z. B. in Tests ohne HTTP
+    """Protokoll laden, Dienste registrieren, Dashboard-Karten bereitstellen."""
+    await get_protokoll(hass).async_load()
+    async_register(hass)
+    if getattr(hass, "http", None) is None or "frontend" not in hass.config.components:
         return True
     from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
     from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
@@ -82,6 +86,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HandAutoAusConfigEntry) 
     """Gruppe einrichten."""
     controller = HandAutoAusController(hass, entry)
     entry.runtime_data = controller
+    await controller.async_load_store()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     controller.finish_restore()
     await controller.async_start()
@@ -93,6 +98,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: HandAutoAusConfigEntry)
     """Gruppe entladen."""
     await entry.runtime_data.async_stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HandAutoAusConfigEntry) -> None:
+    """Gespeicherte Daten der Gruppe löschen."""
+    await group_store(hass, entry.entry_id).async_remove()
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: HandAutoAusConfigEntry) -> None:

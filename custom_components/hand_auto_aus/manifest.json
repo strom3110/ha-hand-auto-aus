@@ -12,10 +12,13 @@
     "@strom3110"
   ],
   "config_flow": true,
+  "dependencies": [
+    "websocket_api"
+  ],
   "documentation": "https://github.com/strom3110/ha-hand-auto-aus",
   "integration_type": "helper",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/strom3110/ha-hand-auto-aus/issues",
   "requirements": [],
-  "version": "1.5.1"
+  "version": "1.6.0b1"
 }

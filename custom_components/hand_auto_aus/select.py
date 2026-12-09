@@ -9,7 +9,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import HandAutoAusConfigEntry
 from .const import MODES, OUTPUT_MODES
-from .entity import AusgangEntity, HandAutoAusEntity
+from .entity import AusgangEntity, HandAutoAusEntity, _user
 
 
 async def async_setup_entry(
@@ -42,7 +42,7 @@ class BetriebsartSelect(HandAutoAusEntity, SelectEntity, RestoreEntity):
         return self.controller.mode
 
     async def async_select_option(self, option: str) -> None:
-        await self.controller.async_set_mode(option)
+        await self.controller.async_set_mode(option, _user(self))
 
 
 class AusgangModusSelect(AusgangEntity, SelectEntity, RestoreEntity):
@@ -64,4 +64,4 @@ class AusgangModusSelect(AusgangEntity, SelectEntity, RestoreEntity):
         return self.output.own_mode
 
     async def async_select_option(self, option: str) -> None:
-        await self.output.async_set_mode(option)
+        await self.output.async_set_mode(option, _user(self))

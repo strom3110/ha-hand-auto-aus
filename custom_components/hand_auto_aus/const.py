@@ -32,6 +32,8 @@ CONF_RESEND_HAND = "resend_hand"
 CONF_RESEND_AUTO = "resend_auto"
 CONF_RESEND_AUS = "resend_aus"
 CONF_RESEND_MINUTE = "resend_minute"
+CONF_ALLOWED_USERS = "erlaubte_benutzer"
+CONF_ERROR_STOP = "fehlerstopp"
 
 CAL_LOGIC_BLOCK = "sperren"
 CAL_LOGIC_ONLY = "nur_termin"
@@ -50,6 +52,8 @@ DEFAULTS: dict = {
     CONF_RESEND_AUTO: True,
     CONF_RESEND_AUS: True,
     CONF_RESEND_MINUTE: 0,
+    CONF_ALLOWED_USERS: [],
+    CONF_ERROR_STOP: 3,
 }
 
 STARTUP_DELAY = 30  # Sekunden nach HA-Start, bis KNX verbunden ist
@@ -82,4 +86,17 @@ MONTH_KEYS = [
 # Dashboard-Karte
 CARD_FILE = "hand-auto-aus-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILE}"
-VERSION = "1.5.1"
+VERSION = "1.6.0b1"
+
+# Protokoll
+LOG_MAX = 1000
+DATA_LOG = "protokoll"
+
+# Wiederholung (pro Gruppe, gespeichert im Store der Gruppe)
+WDH_DEFAULT: dict = {
+    "intervall": 1,  # alle N Wochen
+    "referenz": None,  # Montag der ersten aktiven Woche (ISO-Datum)
+    "ab": None,  # gültig ab (ISO-Datum)
+    "bis": None,  # gültig bis (ISO-Datum)
+    "ausnahmen": [],  # ausgelassene Tage (ISO-Daten)
+}

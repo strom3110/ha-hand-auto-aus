@@ -9,6 +9,12 @@ from .const import DOMAIN
 from .controller import HandAutoAusController, OutputController
 
 
+def _user(entity: Entity) -> str | None:
+    """Benutzer des laufenden Dienstaufrufs (None = System, Automation)."""
+    context = entity._context  # noqa: SLF001 – vom Dienstaufruf gesetzt
+    return context.user_id if context else None
+
+
 class HandAutoAusEntity(Entity):
     """Entität der Gruppe (Zeitplan, Hauptbetriebsart)."""
 

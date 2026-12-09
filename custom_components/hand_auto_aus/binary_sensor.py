@@ -12,6 +12,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import HandAutoAusConfigEntry
 from .const import DOMAIN, MONTH_KEYS, TIME_KEYS, WEEKDAY_KEYS, WEEKEND_PREFIX, WINDOWS
@@ -24,7 +25,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     group = entry.runtime_data
-    entities: list[BinarySensorEntity] = [GruppeSollSensor(group)]
+    entities: list[BinarySensorEntity] = [GruppeSollSensor(group), AngehaltenSensor(group)]
     if group.has_feedback:
         entities.append(GruppeStoerungSensor(group))
     async_add_entities(entities)
@@ -94,6 +95,11 @@ class GruppeSollSensor(HandAutoAusEntity, BinarySensorEntity):
                 else None
             ),
             "monat_entitaeten": [self._eid("switch", f"{entry_id}_{k}") for k in MONTH_KEYS],
+            "wiederholung": c.wdh,
+            "angehalten": c.halted,
+            "fehler_in_folge": c.error_count,
+            "erlaubte_benutzer": c.allowed_users,
+            "heute_grund": c.day_reason(dt_util.now().date()),
             "ausgaenge_details": [
                 {
                     "name": o.name,
@@ -110,6 +116,23 @@ class GruppeSollSensor(HandAutoAusEntity, BinarySensorEntity):
                 for o in c.outputs.values()
             ],
         }
+
+
+class AngehaltenSensor(HandAutoAusEntity, BinarySensorEntity):
+    """Ein: Ausführung nach Fehlern in Folge angehalten, HA schaltet nicht."""
+
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "angehalten")
+
+    @property
+    def is_on(self) -> bool:
+        return self.controller.halted
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"fehler_in_folge": self.controller.error_count}
 
 
 class GruppeStoerungSensor(HandAutoAusEntity, BinarySensorEntity):
