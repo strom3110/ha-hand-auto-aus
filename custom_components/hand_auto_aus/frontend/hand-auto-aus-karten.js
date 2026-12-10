@@ -60,6 +60,7 @@ class HandAutoAusCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
     this._open = !!this._config.einstellungen;
+    this._kalOpen = this._config.kalender !== false; // Kalender standardmäßig aufgeklappt
     this._lastKey = null;
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
@@ -134,6 +135,8 @@ class HandAutoAusCard extends HTMLElement {
     return [
       sel,
       this._open,
+      this._kalOpen,
+      this._kalSeq || 0,
       groups.map((g) => g.id + g.name).join(","),
       s.state + JSON.stringify(a),
       ...ids.filter(Boolean).map((id) => (this._hass.states[id] ? this._hass.states[id].state : "-")),
@@ -166,6 +169,16 @@ class HandAutoAusCard extends HTMLElement {
     } else if (d.action === "settings") {
       this._open = !this._open;
       this._refresh();
+    } else if (d.action === "kalender") {
+      this._kalOpen = !this._kalOpen;
+      this._refresh();
+    } else if (d.kalnav !== undefined) {
+      this._month = haaMonthMove(this._month || haaThisMonth(), d.kalnav);
+      this._kalKey = null;
+      this._refresh();
+    } else if (d.day) {
+      if (this._kal && this._kal.darf_aendern)
+        haaCall(this, this._hass, "tag_auslassen", { eintrag_id: this._kal.entryId, datum: d.day, aktion: "umschalten" });
     } else if (d.nav) {
       window.history.pushState(null, "", d.nav);
       window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
@@ -411,6 +424,10 @@ class HandAutoAusCard extends HTMLElement {
         <div class="week">${this._week(a, monthOff)}</div>
         <div class="sep"></div>
         <div class="outs">${this._outputs(a)}</div>
+        <button class="toggle" data-action="kalender" aria-expanded="${this._kalOpen}">
+          <ha-icon icon="mdi:calendar-month-outline"></ha-icon>Kalender<ha-icon class="chev" icon="${this._kalOpen ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
+        </button>
+        ${this._kalOpen ? `<div class="kal">${haaKalBody(this._kalFor(a), this._month)}</div>` : ""}
         <button class="toggle" data-action="settings" aria-expanded="${this._open}">
           <ha-icon icon="mdi:tune-variant"></ha-icon>Einstellungen dieser Gruppe<ha-icon class="chev" icon="${this._open ? "mdi:chevron-up" : "mdi:chevron-down"}"></ha-icon>
         </button>
@@ -418,8 +435,30 @@ class HandAutoAusCard extends HTMLElement {
       </div></ha-card>${this._style()}`;
   }
 
+  // Kalenderdaten der gewählten Gruppe laden (bei Gruppen-, Monats- oder Einstellungswechsel)
+  _kalFor(a) {
+    if (!this._month) this._month = haaThisMonth();
+    const key = [a.eintrag_id, haaIso(this._month), JSON.stringify([a.wiederholung, a.zeiten, a.wochentage, a.monate, a.angehalten, a.erlaubte_benutzer])].join("|");
+    if (key !== this._kalKey) {
+      this._kalKey = key;
+      const keep = this._kal && this._kal.entryId === a.eintrag_id && this._kalMonth === haaIso(this._month);
+      if (!keep) this._kal = null;
+      const req = (this._kalReq = (this._kalReq || 0) + 1);
+      const month = this._month;
+      haaKalLoad(this._hass, a.eintrag_id, month).then((data) => {
+        if (req !== this._kalReq) return;
+        this._kal = data;
+        this._kalMonth = haaIso(month);
+        this._kalSeq = (this._kalSeq || 0) + 1;
+        this._refresh();
+      });
+    }
+    return this._kal && this._kal.entryId === a.eintrag_id ? this._kal : null;
+  }
+
   _style() {
-    return `<style>
+    return `<style>${HAA_KAL_STYLE}
+      .kal{margin:4px 0 8px}
       .pad{padding:16px}
       .gsel{display:flex;align-items:center;gap:8px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--divider-color);flex-wrap:wrap}
       .gsel ha-icon{--mdc-icon-size:20px;color:var(--secondary-text-color)}
@@ -573,16 +612,94 @@ class HaaBaseCard extends HTMLElement {
 }
 
 // --------------------------------------------------------------------- Kalender
+// Gemeinsame Teile: Hauptkarte (aufklappbarer Bereich) und eigene Kalender-Karte
+const HAA_KAL_STYLE = `
+  .mnav{display:flex;align-items:center;gap:6px;margin-bottom:6px;max-width:360px}.mname{flex:1;font-weight:500;font-size:14px;text-transform:capitalize}
+  .kgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;max-width:360px}
+  .kwd{font-size:10px;color:var(--secondary-text-color);text-align:center}
+  .kday{font:inherit;display:flex;flex-direction:column;gap:2px;padding:2px 3px 3px;border-radius:5px;cursor:pointer;
+    border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);min-height:0;line-height:1}
+  .kday[disabled]{opacity:1;cursor:default}
+  .kday .knum{font-size:11px;text-align:left}
+  .ktl{position:relative;height:3px;border-radius:2px;background:var(--secondary-background-color,rgba(127,127,127,.15))}
+  .ktl i{position:absolute;top:0;bottom:0;border-radius:2px;background:#5DCAA5}
+  .kday.other{opacity:.45}.kday.today{border-color:var(--primary-color);border-width:2px;padding:1px 2px 2px}
+  .kday.off .knum{color:var(--secondary-text-color)}.kday.off .ktl i{background:#B4B2A9}
+  .kday.skip{background:rgba(219,68,55,.1)}.kday.skip .knum{text-decoration:line-through;color:var(--error-color,#db4437)}
+  .klegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--secondary-text-color);margin:8px 0 2px}
+  .klg{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .klg.on{background:#5DCAA5}.klg.sk{background:rgba(219,68,55,.45)}.klg.of{background:#B4B2A9}
+  .kinfo{font-size:12px;color:var(--secondary-text-color);margin-top:2px}
+  .nav{font:inherit;font-size:12px;cursor:pointer;padding:2px 9px;border-radius:8px;border:1px solid var(--divider-color);
+    background:var(--card-background-color,#fff);color:var(--primary-text-color)}
+  .err{color:var(--error-color,#db4437)}
+`;
+const haaMonthStart = (m) => {
+  const start = new Date(m);
+  start.setDate(1 - ((m.getDay() + 6) % 7)); // Montag der ersten Woche
+  return start;
+};
+const haaKalLoad = async (hass, entryId, month) => {
+  try {
+    const res = await hass.callWS({ type: `${HAA_DOMAIN}/kalender`, eintrag_id: entryId, start: haaIso(haaMonthStart(month)), tage: 42 });
+    return { ...res, entryId };
+  } catch (e) {
+    return { fehler: (e && e.message) || String(e) };
+  }
+};
+const haaKalBody = (D, month) => {
+  if (!D) return '<div class="kinfo">Lade …</div>';
+  if (D.fehler) return `<div class="kinfo">Fehler: ${haaEsc(D.fehler)}</div>`;
+  const today = haaIso(new Date());
+  const cells = D.tage
+    .map((t) => {
+      const dt = new Date(t.datum + "T12:00:00");
+      let cls = "kday";
+      let tip = "";
+      if (!t.monat_aktiv) {
+        cls += " off";
+        tip = "Monat nicht aktiv";
+      } else if (t.ausnahme) {
+        cls += " skip";
+        tip = "ausgelassen – antippen zum Freigeben";
+      } else if (t.grund) {
+        cls += " off";
+        tip = t.grund;
+      } else tip = D.darf_aendern ? "antippen zum Auslassen" : "";
+      if (dt.getMonth() !== month.getMonth()) cls += " other";
+      if (t.datum === today) cls += " today";
+      const bars = (t.fenster || [])
+        .map(([x, y]) => `<i style="left:${(x / 24) * 100}%;width:${((y - x) / 24) * 100}%"></i>`)
+        .join("");
+      return `<button class="${cls}" data-day="${t.datum}" title="${haaEsc(dt.toLocaleDateString("de-DE") + (tip ? " – " + tip : ""))}" ${D.darf_aendern ? "" : "disabled"}>
+        <span class="knum">${dt.getDate()}</span><span class="ktl">${t.monat_aktiv ? bars : ""}</span></button>`;
+    })
+    .join("");
+  const w = D.wiederholung || {};
+  const info = [
+    (w.intervall || 1) > 1 ? `alle ${w.intervall} Wochen ab ${haaDate(w.referenz)}` : "jede Woche",
+    w.ab ? `gültig ab ${haaDate(w.ab)}` : "",
+    w.bis ? `bis ${haaDate(w.bis)}` : "",
+  ].filter(Boolean).join(" · ");
+  return `<div class="mnav"><button class="nav" data-kalnav="-1" aria-label="Vormonat">‹</button>
+      <span class="mname">${month.toLocaleDateString("de-DE", { month: "long", year: "numeric" })}</span>
+      <button class="nav" data-kalnav="0">Heute</button><button class="nav" data-kalnav="1" aria-label="Nächster Monat">›</button></div>
+    <div class="kgrid">${HAA_DAYS.map((d) => `<span class="kwd">${d}</span>`).join("")}${cells}</div>
+    <div class="klegend"><span><i class="klg on"></i>Einschaltzeit</span><span><i class="klg sk"></i>ausgelassen</span><span><i class="klg of"></i>gesperrt</span></div>
+    <div class="kinfo">${haaEsc(info)}${D.angehalten ? ' · <b class="err">angehalten</b>' : ""}${
+      D.darf_aendern ? " · Tag antippen = auslassen / freigeben" : " · nur Ansicht"
+    }</div>`;
+};
+const haaThisMonth = () => new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+const haaMonthMove = (m, step) => (Number(step) === 0 ? haaThisMonth() : new Date(m.getFullYear(), m.getMonth() + Number(step), 1));
+
 class HaaKalenderCard extends HaaBaseCard {
   _update(force) {
     if (!this._config || !this._hass) return;
     const groups = haaGroups(this._hass);
     const sel = this._pick(groups);
     const s = sel && this._hass.states[sel];
-    if (!this._month) {
-      const n = new Date();
-      this._month = new Date(n.getFullYear(), n.getMonth(), 1);
-    }
+    if (!this._month) this._month = haaThisMonth();
     const key = [sel, haaIso(this._month), s && JSON.stringify(s.attributes), groups.map((g) => g.id).join()].join("|");
     if (!force && key === this._lastKey) return;
     this._lastKey = key;
@@ -596,26 +713,18 @@ class HaaKalenderCard extends HaaBaseCard {
     this._load(s.attributes.eintrag_id);
   }
   async _load(entryId) {
-    const first = this._month;
-    const start = new Date(first);
-    start.setDate(1 - ((first.getDay() + 6) % 7)); // Montag der ersten Woche
-    const req = ++this._req || (this._req = 1);
-    try {
-      const res = await this._hass.callWS({ type: `${HAA_DOMAIN}/kalender`, eintrag_id: entryId, start: haaIso(start), tage: 42 });
-      if (req !== this._req) return;
-      this._data = { ...res, start, entryId };
-    } catch (e) {
-      this._data = { fehler: (e && e.message) || String(e) };
-    }
+    const req = (this._req = (this._req || 0) + 1);
+    const data = await haaKalLoad(this._hass, entryId, this._month);
+    if (req !== this._req) return;
+    this._data = data;
     this._render();
   }
   _click(ev) {
     const el = this._el(ev);
     if (!el || el.disabled) return;
     const d = el.dataset;
-    if (d.nav) {
-      this._month = new Date(this._month.getFullYear(), this._month.getMonth() + Number(d.nav), 1);
-      if (d.nav === "0") this._month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    if (d.kalnav !== undefined) {
+      this._month = haaMonthMove(this._month, d.kalnav);
       this._update(true);
     } else if (d.day && this._data && this._data.darf_aendern) {
       haaCall(this, this._hass, "tag_auslassen", { eintrag_id: this._data.entryId, datum: d.day, aktion: "umschalten" });
@@ -629,75 +738,10 @@ class HaaKalenderCard extends HaaBaseCard {
     }
   }
   _render() {
-    const groups = this._groups || [];
     const head = `<div class="hdr"><ha-icon icon="mdi:calendar-month-outline"></ha-icon>
-      <span class="ttl">${haaEsc(this._config.title || "Kalender")}</span>${this._groupSelect(groups, this._selId, false)}</div>`;
-    let body;
-    const D = this._data;
-    if (!this._selId) body = '<div class="msg">Noch keine Gruppe vorhanden.</div>';
-    else if (!D) body = '<div class="msg">Lade …</div>';
-    else if (D.fehler) body = `<div class="msg">Fehler: ${haaEsc(D.fehler)}</div>`;
-    else {
-      const today = haaIso(new Date());
-      const month = this._month.getMonth();
-      const cells = D.tage
-        .map((t) => {
-          const dt = new Date(t.datum + "T12:00:00");
-          const other = dt.getMonth() !== month;
-          let cls = "day";
-          let tip = "";
-          if (!t.monat_aktiv) {
-            cls += " off";
-            tip = "Monat nicht aktiv";
-          } else if (t.ausnahme) {
-            cls += " skip";
-            tip = "ausgelassen – antippen zum Freigeben";
-          } else if (t.grund) {
-            cls += " off";
-            tip = t.grund;
-          } else tip = D.darf_aendern ? "antippen zum Auslassen" : "";
-          if (other) cls += " other";
-          if (t.datum === today) cls += " today";
-          const bars = (t.fenster || [])
-            .map(([a, b]) => `<i style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%"></i>`)
-            .join("");
-          return `<button class="${cls}" data-day="${t.datum}" title="${haaEsc(tip)}" ${D.darf_aendern ? "" : "disabled"}>
-            <span class="num">${dt.getDate()}</span><span class="tl">${t.monat_aktiv ? bars : ""}</span></button>`;
-        })
-        .join("");
-      const w = D.wiederholung || {};
-      const info = [
-        (w.intervall || 1) > 1 ? `alle ${w.intervall} Wochen ab ${haaDate(w.referenz)}` : "jede Woche",
-        w.ab ? `gültig ab ${haaDate(w.ab)}` : "",
-        w.bis ? `bis ${haaDate(w.bis)}` : "",
-      ].filter(Boolean).join(" · ");
-      body = `<div class="mnav"><button class="nav" data-nav="-1" aria-label="Vormonat">‹</button>
-          <span class="mname">${this._month.toLocaleDateString("de-DE", { month: "long", year: "numeric" })}</span>
-          <button class="nav" data-nav="0">Heute</button><button class="nav" data-nav="1" aria-label="Nächster Monat">›</button></div>
-        <div class="grid">${HAA_DAYS.map((d) => `<span class="wd">${d}</span>`).join("")}${cells}</div>
-        <div class="legend"><span><i class="lg on"></i>Einschaltzeit</span><span><i class="lg sk"></i>ausgelassen</span><span><i class="lg of"></i>gesperrt</span></div>
-        <div class="msg">${haaEsc(info)}${D.angehalten ? ' · <b class="err">angehalten</b>' : ""}${
-          D.darf_aendern ? " · Tag antippen = auslassen / freigeben" : " · nur Ansicht"
-        }</div>`;
-    }
-    this.shadowRoot.innerHTML = `<ha-card><div class="pad">${head}${body}</div></ha-card><style>${HAA_BASE_STYLE}
-      .mnav{display:flex;align-items:center;gap:6px;margin-bottom:8px}.mname{flex:1;font-weight:500;text-transform:capitalize}
-      .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-      .wd{font-size:11px;color:var(--secondary-text-color);text-align:center}
-      .day{font:inherit;display:flex;flex-direction:column;gap:4px;padding:6px 4px 5px;border-radius:8px;cursor:pointer;
-        border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);min-height:46px}
-      .day[disabled]{opacity:1;cursor:default}
-      .day .num{font-size:13px;text-align:left}
-      .tl{position:relative;height:6px;border-radius:3px;background:var(--secondary-background-color,rgba(127,127,127,.15))}
-      .tl i{position:absolute;top:0;bottom:0;border-radius:3px;background:#5DCAA5}
-      .day.other{opacity:.45}.day.today{border-color:var(--primary-color);border-width:2px}
-      .day.off .num{color:var(--secondary-text-color)}.day.off .tl i{background:#B4B2A9}
-      .day.skip{background:rgba(219,68,55,.1)}.day.skip .num{text-decoration:line-through;color:var(--error-color,#db4437)}
-      .legend{display:flex;gap:14px;font-size:11px;color:var(--secondary-text-color);margin:10px 0 2px}
-      .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
-      .lg.on{background:#5DCAA5}.lg.sk{background:rgba(219,68,55,.45)}.lg.of{background:#B4B2A9}
-      .err{color:var(--error-color,#db4437)}
-    </style>`;
+      <span class="ttl">${haaEsc(this._config.title || "Kalender")}</span>${this._groupSelect(this._groups || [], this._selId, false)}</div>`;
+    const body = this._selId ? haaKalBody(this._data, this._month) : '<div class="msg">Noch keine Gruppe vorhanden.</div>';
+    this.shadowRoot.innerHTML = `<ha-card><div class="pad">${head}${body}</div></ha-card><style>${HAA_BASE_STYLE}${HAA_KAL_STYLE}</style>`;
   }
 }
 
