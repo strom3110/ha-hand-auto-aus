@@ -681,16 +681,16 @@ class HaaBaseCard extends HTMLElement {
 // --------------------------------------------------------------------- Kalender
 // Gemeinsame Teile: Hauptkarte (aufklappbarer Bereich) und eigene Kalender-Karte
 const HAA_KAL_STYLE = `
-  .mnav{display:flex;align-items:center;gap:6px;margin-bottom:6px;max-width:360px}.mname{flex:1;font-weight:500;font-size:14px;text-transform:capitalize}
-  .kgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;max-width:360px}
-  .kwd{font-size:10px;color:var(--secondary-text-color);text-align:center}
-  .kday{font:inherit;display:flex;flex-direction:column;gap:2px;padding:2px 3px 3px;border-radius:5px;cursor:pointer;
-    border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);min-height:0;line-height:1}
+  .mnav{display:flex;align-items:center;gap:6px;margin-bottom:8px}.mname{flex:1;font-weight:500;font-size:14px;text-transform:capitalize}
+  .kgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  .kwd{font-size:11px;color:var(--secondary-text-color);text-align:center}
+  .kday{font:inherit;display:flex;flex-direction:column;gap:2px;padding:6px 4px 5px;border-radius:8px;cursor:pointer;
+    border:1px solid var(--divider-color);background:transparent;color:var(--primary-text-color);min-height:46px;gap:4px;line-height:1.2}
   .kday[disabled]{opacity:1;cursor:default}
-  .kday .knum{font-size:11px;text-align:left}
-  .ktl{position:relative;height:3px;border-radius:2px;background:var(--secondary-background-color,rgba(127,127,127,.15))}
-  .ktl i{position:absolute;top:0;bottom:0;border-radius:2px;background:#5DCAA5}
-  .kday.other{opacity:.45}.kday.today{border-color:var(--primary-color);border-width:2px;padding:1px 2px 2px}
+  .kday .knum{font-size:13px;text-align:left}
+  .ktl{position:relative;height:6px;border-radius:3px;background:var(--secondary-background-color,rgba(127,127,127,.15))}
+  .ktl i{position:absolute;top:0;bottom:0;border-radius:3px;background:#5DCAA5}
+  .kday.other{opacity:.45}.kday.today{border-color:var(--primary-color);border-width:2px;padding:5px 3px 4px}
   .kday.off .knum{color:var(--secondary-text-color)}.kday.off .ktl i{background:#B4B2A9}
   .kday.skip{background:rgba(219,68,55,.1)}.kday.skip .knum{text-decoration:line-through;color:var(--error-color,#db4437)}
   .klegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--secondary-text-color);margin:8px 0 2px}
