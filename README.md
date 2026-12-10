@@ -35,6 +35,8 @@ Steckdose dauerhaft aus bleiben, während die anderen dem Zeitplan folgen.
 - **Wochentage** Montag bis Sonntag und **Monate** Januar bis Dezember als Schalter.
 - **Kalender (optional):** z. B. ein lokaler Kalender „Urlaub“ sperrt die Automatik oder gibt sie frei.
 - Wahlweise statt der eigenen Zeiten ein vorhandener **Zeitplan-Helfer**.
+- **Wiederholung und Gültigkeit:** jede Woche oder nur alle 2 bis 52 Wochen (mit Startwoche), *gültig ab* und
+  *gültig bis*, einzelne **Tage auslassen** (z. B. im Kalender der Karte antippen).
 
 **Ausgänge**
 - KNX: eine oder mehrere Gruppenadressen (DPT 1 über `knx.send`) und/oder Entitäten (`switch`, `light`, `input_boolean`, `fan`).
@@ -42,6 +44,15 @@ Steckdose dauerhaft aus bleiben, während die anderen dem Zeitplan folgen.
   meldet der Ausgang eine Störung (und auf Wunsch eine Benachrichtigung). Die Gruppe zeigt, ob irgendein Ausgang gestört ist.
 - **Stündliches Senden** (KNX) je Betriebsart einstellbar, Minute wählbar.
 - Nach einem Neustart wird der Sollzustand nach 30 s neu gesetzt; Betriebsarten, Zeiten usw. bleiben erhalten.
+
+**Protokoll, Fehlerstopp, Rechte**
+- **Protokoll:** Schalten, Moduswechsel, geänderte Einstellungen und Fehler – mit Zeit und Benutzer. Gespeichert
+  werden die letzten 1000 Einträge aller Gruppen.
+- **Fehlerstopp:** nach 3 Fehlern in Folge (Senden fehlgeschlagen oder Rückmeldung fehlt) schaltet die Gruppe nicht
+  mehr und meldet sich mit einer Benachrichtigung. *Fortsetzen* in der Karte oder über den Dienst `hand_auto_aus.fortsetzen`.
+  Anzahl einstellbar, 0 = aus.
+- **Benutzerrechte je Gruppe:** unter *Konfigurieren* die Benutzer wählen, die ändern dürfen (leer = alle). Admins und
+  Automationen dürfen immer; alle anderen sehen die Gruppe nur. Home Assistant prüft das auch bei Dienstaufrufen.
 
 ### Entitäten
 
@@ -52,12 +63,23 @@ Steckdose dauerhaft aus bleiben, während die anderen dem Zeitplan folgen.
 | `binary_sensor.<gruppe>_ruckmeldung_storung` | irgendein Ausgang gestört (Attribut: welche) |
 | `time.<gruppe>_zeit_…`, `time.<gruppe>_wochenende_zeit_…` | Schaltzeiten Werktag / Wochenende |
 | `switch.<gruppe>_montag` … `_sonntag`, `_januar` … `_dezember` | Wochentage, Monate |
+| `binary_sensor.<gruppe>_angehalten` | Ausführung nach Fehlern angehalten |
 
 | Je Ausgang (eigenes Gerät) | Bedeutung |
 |---|---|
 | `select.<ausgang>_modus` | Wie Gruppe / Hand Ein / Automatik / Aus / Manuell |
 | `binary_sensor.<ausgang>_soll` | Sollzustand; Attribute: Grund, wirksame Betriebsart, Rückmeldung, zuletzt gesendet |
 | `binary_sensor.<ausgang>_storung` | Rückmeldung fehlt (nur mit Rückmeldung) |
+
+### Dienste
+
+| Dienst | Bedeutung |
+|---|---|
+| `hand_auto_aus.wiederholung_setzen` | `intervall` (Wochen), `startwoche`, `gueltig_ab`, `gueltig_bis` (leer = unbegrenzt) |
+| `hand_auto_aus.tag_auslassen` | `datum`, `aktion`: `hinzufuegen`, `entfernen` oder `umschalten` |
+| `hand_auto_aus.fortsetzen` | nach einem Fehlerstopp wieder schalten |
+
+Alle Dienste brauchen `eintrag_id` (die Gruppe).
 
 ## Voraussetzungen
 
@@ -100,7 +122,12 @@ Ohne weitere Angaben zeigt die Karte oben ein **Dropdown mit allen Gruppen**. Di
 - **Kopf:** Betriebsart der Gruppe zum Antippen, Störungen, Zeitplan-Status, nächster Wechsel.
 - **Wochen-Zeitleiste:** Mo–So (blau Werktag, grün Wochenende, roter Strich = jetzt, freie Tage blass).
 - **Je Steckdose eine Zeile:** Modus zum Antippen und Status ein / aus / Störung mit Soll und Ist.
-- **Einstellungen dieser Gruppe** (aufklappbar): Zeiten Werktag und Wochenende, Wochentage, Monate –
+- **Reiter Kalender / Übersicht / Protokoll:**
+  - *Kalender:* Monatsansicht der Gruppe mit Einschaltzeiten; einen Tag antippen = auslassen oder wieder freigeben.
+  - *Übersicht:* alle Gruppen und Steckdosen mit Betriebsart, Status und nächstem Wechsel.
+  - *Protokoll:* Einträge der Gruppe oder aller Gruppen, nach Art filterbar.
+- Bei einem Fehlerstopp erscheint ein roter Hinweis mit *Fortsetzen*. Wer nicht ändern darf, sieht „Nur Ansicht“.
+- **Einstellungen dieser Gruppe** (aufklappbar): Zeiten Werktag und Wochenende, Wochentage, Monate, Wiederholung und Gültigkeit –
   direkt änderbar. Eine Zeit wird übernommen, sobald du das Feld verlässt oder Enter drückst.
   Dazu Knöpfe *Steckdose hinzufügen* und *Kalender, Rückmeldung, stündliches Senden*.
 
@@ -111,6 +138,10 @@ Optionen:
 | `entity` | feste Gruppe (Soll-Sensor der Gruppe), dann ohne Dropdown |
 | `title` | eigener Titel |
 | `einstellungen: true` | Einstellungen aufgeklappt starten |
+| `ansicht` | Reiter beim Öffnen: `kalender` (Standard), `uebersicht`, `protokoll` oder `""` (keiner) |
+
+Kalender, Übersicht und Protokoll gibt es auch als eigene Karten: `custom:hand-auto-aus-kalender-card`,
+`custom:hand-auto-aus-uebersicht-card`, `custom:hand-auto-aus-protokoll-card`.
 
 ## Mehrere Gruppen
 
@@ -135,6 +166,9 @@ MIT
 
 ## Änderungen
 
+- **1.6.0** – Wiederholung alle N Wochen, Gültigkeitszeitraum, ausgelassene Tage; Protokoll der letzten 1000 Einträge;
+  Fehlerstopp nach Fehlern in Folge; Benutzerrechte je Gruppe; Karte mit Reitern Kalender, Übersicht und Protokoll.
+  Beim Start wird erst nach der Startverzögerung geschaltet.
 - **1.5.1** – Karte: Gruppenwechsel im Dropdown wird sofort angezeigt.
 - **1.5.0** – Karte mit Gruppen-Dropdown und aufklappbaren Einstellungen (Zeiten, Wochentage, Monate).
 - **1.4.1** – Fehlermeldung beim Neuladen der Gruppe behoben; veraltete Geräteverknüpfung entfernt.
