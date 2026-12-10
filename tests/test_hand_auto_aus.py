@@ -60,25 +60,74 @@ def _st(hass, eid):
 
 # ------------------------------------------------------------------ Dialoge
 async def test_config_flow_and_subentry_flow(hass: HomeAssistant) -> None:
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    assert result["type"] is FlowResultType.FORM
+    flow = hass.config_entries.flow
+    r = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert r["type"] is FlowResultType.FORM and r["step_id"] == "user"
+    # Schritt 1: Name
+    r = await flow.async_configure(r["flow_id"], {"name": "Std Fenster"})
+    assert r["step_id"] == "zeiten"
+    # Schritt 2: Zeiten – gleiche Zeiten werden abgelehnt
+    r = await flow.async_configure(r["flow_id"], {"zeit_1_ein": "05:00:00", "zeit_1_aus": "05:00:00", "wochentage": ["montag"]})
+    assert r["errors"] == {"zeit_1_aus": "zeit_gleich"}
+    r = await flow.async_configure(
+        r["flow_id"],
+        {"zeit_1_ein": "05:00:00", "zeit_1_aus": "09:00:00", "zeit_2_ein": "16:00:00", "zeit_2_aus": "23:00:00",
+         "wochentage": ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag"], "wochenende_anders": True},
+    )
+    assert r["step_id"] == "wochenende"
+    r = await flow.async_configure(r["flow_id"], {"zeit_1_ein": "07:00:00", "zeit_1_aus": "21:00:00"})
+    # Schritt 3: Art der Steckdose
+    assert r["type"] is FlowResultType.MENU and r["step_id"] == "steckdose"
+    r = await flow.async_configure(r["flow_id"], {"next_step_id": "steckdose_knx"})
+    r = await flow.async_configure(r["flow_id"], {"name": "Fenster", "knx_address": "0/3/x"})
+    assert r["errors"] == {"knx_address": "invalid_address"}
+    r = await flow.async_configure(r["flow_id"], {"name": "Fenster", "knx_address": "0/3/1", "knx_feedback": "switch.rm"})
+    # Schritt 4: Zusammenfassung
+    assert r["step_id"] == "fertig"
+    assert "05:00–09:00 und 16:00–23:00" in r["description_placeholders"]["zeiten"]
+    assert "Sa/So 07:00–21:00" in r["description_placeholders"]["zeiten"]
+    assert r["description_placeholders"]["tage"] == "Mo, Di, Mi, Do, Fr, Sa"
     with patch("custom_components.hand_auto_aus.async_setup_entry", return_value=True):
-        r = await hass.config_entries.flow.async_configure(result["flow_id"], {"name": "Steckdosen"})
+        r = await flow.async_configure(r["flow_id"], {"start_modus": "aus"})
     assert r["type"] is FlowResultType.CREATE_ENTRY
     entry = r["result"]
-    assert entry.version == 2
+    assert entry.version == 2 and entry.title == "Std Fenster"
+    assert entry.data["start_zeiten"]["wochenende_zeit_2_ein"] == "00:00:00"
+    assert entry.data["start_modus"] == "aus"
+    sub = next(iter(entry.subentries.values()))
+    assert sub.title == "Fenster" and sub.data["knx_address"] == "0/3/1"
 
+    # Gleicher Name wird abgelehnt
+    r = await flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    r = await flow.async_configure(r["flow_id"], {"name": "std fenster"})
+    assert r["errors"] == {"name": "name_vorhanden"}
+
+    # Weitere Steckdose über das Menü
     with patch("custom_components.hand_auto_aus.async_setup_entry", return_value=True):
         r = await hass.config_entries.subentries.async_init((entry.entry_id, "ausgang"), context={"source": "user"})
-        assert r["type"] is FlowResultType.FORM
-        r2 = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": "TV"})
-        assert r2["errors"] == {"base": "no_output"}
-        r2 = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": "TV", "knx_address": "0/3/x"})
-        assert r2["errors"] == {"knx_address": "invalid_address"}
-        r2 = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": "TV", "knx_address": "0/3/0", "knx_feedback": "switch.tv"})
-        assert r2["type"] is FlowResultType.CREATE_ENTRY
-    sub = next(iter(entry.subentries.values()))
-    assert sub.title == "TV" and sub.data["knx_address"] == "0/3/0"
+        assert r["type"] is FlowResultType.MENU
+        r = await hass.config_entries.subentries.async_configure(r["flow_id"], {"next_step_id": "entitaet"})
+        assert r["step_id"] == "entitaet"
+        r = await hass.config_entries.subentries.async_configure(r["flow_id"], {"name": "TV", "output_entities": ["switch.tv"]})
+        assert r["type"] is FlowResultType.CREATE_ENTRY
+    assert {s.title for s in entry.subentries.values()} == {"Fenster", "TV"}
+
+
+async def test_startwerte_aus_assistent(hass: HomeAssistant) -> None:
+    await _base(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="G", version=2, entry_id="G9", options=dict(DEFAULTS),
+        data={"start_zeiten": {"zeit_1_ein": "06:15:00", "wochenende_zeit_1_ein": "08:00:00"},
+              "start_wochentage": ["montag"], "start_modus": "aus"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    c = entry.runtime_data
+    assert c.times["zeit_1_ein"].strftime("%H:%M") == "06:15"
+    assert c.times["wochenende_zeit_1_ein"].strftime("%H:%M") == "08:00"
+    assert c.weekdays["montag"] and not c.weekdays["dienstag"]
+    assert c.mode == "aus"
 
 
 # ------------------------------------------------------------------ Migration

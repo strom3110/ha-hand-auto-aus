@@ -86,7 +86,7 @@ MONTH_KEYS = [
 # Dashboard-Karte
 CARD_FILE = "hand-auto-aus-karten.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILE}"
-VERSION = "1.6.0"
+VERSION = "1.7.0b1"
 
 # Protokoll
 LOG_MAX = 1000

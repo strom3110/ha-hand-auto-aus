@@ -7,8 +7,10 @@
  *   einstellungen: true                      # optional: Einstellungen aufgeklappt starten
  *   ansicht: kalender                        # optional: Reiter beim Öffnen (kalender, uebersicht, protokoll, "")
  */
-const HAA_VERSION = "1.6.0";
+const HAA_VERSION = "1.7.0b1";
 const HAA_DOMAIN = "hand_auto_aus";
+// Öffnet den Einrichtungs-Assistenten für eine neue Gruppe direkt
+const HAA_WIZARD = `/config/integrations/dashboard/add?domain=${HAA_DOMAIN}`;
 const HAA_DAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const HAA_MONTHS = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 const HAA_GROUP_MODES = [["hand", "Hand Ein"], ["auto", "Automatik"], ["aus", "Aus"], ["manuell", "Manuell"]];
@@ -354,10 +356,10 @@ class HandAutoAusCard extends HTMLElement {
       );
     }
     parts.push(this._repeat(a));
-    const cfg = `/config/integrations/integration/${HAA_DOMAIN}`;
+    const entryCfg = `/config/integrations/integration/${HAA_DOMAIN}#config_entry=${encodeURIComponent(a.eintrag_id || "")}`;
     parts.push(`<div class="links">
-      <button class="link" data-nav="${cfg}"><ha-icon icon="mdi:plus"></ha-icon>Steckdose hinzufügen</button>
-      <button class="link" data-nav="${cfg}"><ha-icon icon="mdi:cog-outline"></ha-icon>Kalender, Rückmeldung, stündliches Senden</button>
+      <button class="link" data-nav="${entryCfg}" title="Auf der Integrationsseite bei der Gruppe „Steckdose hinzufügen“ wählen"><ha-icon icon="mdi:plus"></ha-icon>Steckdose hinzufügen</button>
+      <button class="link" data-nav="${entryCfg}" title="Auf der Integrationsseite bei der Gruppe „Konfigurieren“ wählen"><ha-icon icon="mdi:cog-outline"></ha-icon>Kalender, Rückmeldung, Rechte</button>
     </div>`);
     return `<div class="settings">${parts.join("")}</div>`;
   }
@@ -403,7 +405,7 @@ class HandAutoAusCard extends HTMLElement {
         this._config.entity
           ? `Entität <b>${haaEsc(this._config.entity)}</b> nicht gefunden oder keine Hand-Automatik-Aus-Gruppe.`
           : "Noch keine Gruppe vorhanden."
-      }</div><button class="link" data-nav="${cfg}"><ha-icon icon="mdi:plus"></ha-icon>Gruppe anlegen</button></div></ha-card>${this._style()}`;
+      }</div><button class="link" data-nav="${HAA_WIZARD}"><ha-icon icon="mdi:plus"></ha-icon>Erste Gruppe anlegen (Assistent)</button></div></ha-card>${this._style()}`;
       return;
     }
 
@@ -426,7 +428,7 @@ class HandAutoAusCard extends HTMLElement {
             .map((g) => `<option value="${haaEsc(g.id)}" ${g.id === sel ? "selected" : ""}>${haaEsc(g.name)}</option>`)
             .join("")}</select>
           <span class="gcount">${groups.length} ${groups.length === 1 ? "Gruppe" : "Gruppen"}</span>
-          <button class="link small" data-nav="${cfg}"><ha-icon icon="mdi:plus"></ha-icon>Neue Gruppe</button>
+          <button class="link small" data-nav="${HAA_WIZARD}" title="Assistent: Name, Zeiten, erste Steckdose"><ha-icon icon="mdi:plus"></ha-icon>Neue Gruppe</button>
         </div>`
       : "";
 

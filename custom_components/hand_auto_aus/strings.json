@@ -2,18 +2,100 @@
   "config": {
     "step": {
       "user": {
-        "title": "Group with shared schedule",
-        "description": "Create a group, e.g. \"Living room sockets\". Add sockets afterwards via \"Add output\" on the integration. Times, weekdays and months are set on the group's entities.",
+        "title": "New group – step 1 of 4: name",
+        "description": "A **group** bundles sockets that switch on the **same schedule**.\n\nThe wizard has 4 steps: name, switching times, first socket, check and start. Everything can be changed later in the dashboard card.",
         "data": {
-          "name": "Name",
-          "schedule_entity": "Schedule helper (optional)"
+          "name": "Group name"
         },
         "data_description": {
-          "schedule_entity": "Leave empty to set switching times with the entities Time 1/2 on/off and the weekday switches. Only pick one to use an existing schedule helper."
+          "name": "A short unique name, e.g. “Window sockets”."
+        }
+      },
+      "zeiten": {
+        "title": "Step 2 of 4: when to switch on?",
+        "description": "Set when the sockets of **“{name}”** are on in **automatic** mode. Up to two windows per day; leave the second one empty if not needed. A window may pass midnight.",
+        "data": {
+          "zeit_1_ein": "1st switch on at",
+          "zeit_1_aus": "1st switch off at",
+          "zeit_2_ein": "2nd switch on at (optional)",
+          "zeit_2_aus": "2nd switch off at (optional)",
+          "wochentage": "On which days?",
+          "wochenende_anders": "Different times at the weekend"
+        },
+        "data_description": {
+          "zeit_1_ein": "e.g. 05:30",
+          "zeit_1_aus": "e.g. 09:00",
+          "zeit_2_ein": "e.g. 16:00 – leave empty if not needed",
+          "zeit_2_aus": "e.g. 22:30",
+          "wochentage": "Unchecked days stay off in automatic mode.",
+          "wochenende_anders": "Enter Saturday and Sunday times in the next step."
+        }
+      },
+      "wochenende": {
+        "title": "Step 2b of 4: weekend times",
+        "description": "Workdays (Mon–Fri): **{werktag}**. Enter the times for Saturday and Sunday.",
+        "data": {
+          "zeit_1_ein": "1st switch on at",
+          "zeit_1_aus": "1st switch off at",
+          "zeit_2_ein": "2nd switch on at (optional)",
+          "zeit_2_aus": "2nd switch off at (optional)"
+        }
+      },
+      "steckdose": {
+        "title": "Step 3 of 4: first socket",
+        "description": "Which socket should **“{name}”** switch? More sockets can be added later.",
+        "menu_options": {
+          "steckdose_knx": "KNX socket (group address)",
+          "steckdose_entitaet": "Socket already in Home Assistant",
+          "fertig": "No socket now – add later"
+        }
+      },
+      "steckdose_knx": {
+        "title": "Step 3 of 4: KNX socket",
+        "description": "Home Assistant sends 1 = on and 0 = off. With feedback the group checks every switch and reports a fault otherwise.",
+        "data": {
+          "name": "Socket name",
+          "knx_address": "KNX switch address",
+          "knx_feedback": "Feedback (recommended)"
+        },
+        "data_description": {
+          "name": "e.g. “Window socket”",
+          "knx_address": "e.g. 0/3/1, several separated by commas.",
+          "knx_feedback": "The KNX entity showing the socket state. Leave empty if there is none."
+        }
+      },
+      "steckdose_entitaet": {
+        "title": "Step 3 of 4: socket from Home Assistant",
+        "description": "Choose the switch the group should turn on and off. Its state is used as feedback.",
+        "data": {
+          "name": "Socket name",
+          "output_entities": "Switch / socket"
+        },
+        "data_description": {
+          "name": "e.g. “Garden socket”",
+          "output_entities": "One or more switches, lights, fans or input_boolean helpers."
+        }
+      },
+      "fertig": {
+        "title": "Step 4 of 4: all correct?",
+        "description": "**Group:** {name}\n**Times:** {zeiten}\n**Days:** {tage}\n**Socket:** {steckdose}\n\nChoose the starting mode and click **Submit**.",
+        "data": {
+          "start_modus": "Mode at start"
+        },
+        "data_description": {
+          "start_modus": "Automatic = by the times above. Hand on = always on. Off = always off. Manual = Home Assistant does not switch."
         }
       }
     },
-    "error": {}
+    "error": {
+      "name_fehlt": "Please enter a name.",
+      "name_vorhanden": "A group with this name already exists.",
+      "zeit_fehlt": "Please enter on and off time (or leave both empty).",
+      "zeit_gleich": "On and off time are equal – it would never switch.",
+      "kein_tag": "Please select at least one day.",
+      "no_output": "Please enter a KNX address or at least one switch.",
+      "invalid_address": "Invalid KNX address, e.g. 0/3/1."
+    }
   },
   "options": {
     "step": {
@@ -50,6 +132,25 @@
       "options": {
         "sperren": "Automatic blocked while an event is active (e.g. holiday)",
         "nur_termin": "Automatic only active while an event is active"
+      }
+    },
+    "wochentage": {
+      "options": {
+        "montag": "Monday",
+        "dienstag": "Tuesday",
+        "mittwoch": "Wednesday",
+        "donnerstag": "Thursday",
+        "freitag": "Friday",
+        "samstag": "Saturday",
+        "sonntag": "Sunday"
+      }
+    },
+    "start_modus": {
+      "options": {
+        "auto": "Automatic (by schedule)",
+        "hand": "Hand on (always on)",
+        "aus": "Off (always off)",
+        "manuell": "Manual (HA does not switch)"
       }
     }
   },
@@ -181,25 +282,10 @@
   "config_subentries": {
     "ausgang": {
       "initiate_flow": {
-        "user": "Add output"
+        "user": "Add socket"
       },
       "entry_type": "Output",
       "step": {
-        "user": {
-          "title": "Add output",
-          "description": "A socket (or other output) with its own address and feedback. It follows the group's schedule.",
-          "data": {
-            "name": "Name",
-            "knx_address": "KNX group address(es) for switching",
-            "knx_feedback": "KNX feedback (status address)",
-            "output_entities": "Entities to switch (optional)"
-          },
-          "data_description": {
-            "knx_address": "e.g. 0/3/1 – separate several with commas. Sends DPT 1 (1 = on, 0 = off).",
-            "knx_feedback": "KNX entity on this output's status address.",
-            "output_entities": "Instead of or in addition to KNX: switch, light, input_boolean, fan."
-          }
-        },
         "reconfigure": {
           "title": "Edit output",
           "data": {
@@ -213,11 +299,45 @@
             "knx_feedback": "KNX entity on this output's status address.",
             "output_entities": "Instead of or in addition to KNX: switch, light, input_boolean, fan."
           }
+        },
+        "user": {
+          "title": "Add socket",
+          "description": "The new socket follows the schedule of **“{gruppe}”**. How is it connected?",
+          "menu_options": {
+            "knx": "KNX socket (group address)",
+            "entitaet": "Socket already in Home Assistant"
+          }
+        },
+        "knx": {
+          "title": "KNX socket for “{gruppe}”",
+          "description": "Home Assistant sends 1 = on and 0 = off. With feedback the group checks every switch and reports a fault otherwise.",
+          "data": {
+            "name": "Socket name",
+            "knx_address": "KNX switch address",
+            "knx_feedback": "Feedback (recommended)"
+          },
+          "data_description": {
+            "name": "e.g. “Window socket”",
+            "knx_address": "e.g. 0/3/1, several separated by commas.",
+            "knx_feedback": "The KNX entity showing the socket state. Leave empty if there is none."
+          }
+        },
+        "entitaet": {
+          "title": "Socket for “{gruppe}”",
+          "description": "Choose the switch the group should turn on and off. Its state is used as feedback.",
+          "data": {
+            "name": "Socket name",
+            "output_entities": "Switch / socket"
+          },
+          "data_description": {
+            "name": "e.g. “Garden socket”",
+            "output_entities": "One or more switches, lights, fans or input_boolean helpers."
+          }
         }
       },
       "error": {
-        "no_output": "Please enter a KNX address or at least one entity.",
-        "invalid_address": "Invalid KNX address (format 1/2/3)."
+        "no_output": "Please enter a KNX address or at least one switch.",
+        "invalid_address": "Invalid KNX address, e.g. 0/3/1."
       },
       "abort": {
         "reconfigure_successful": "Output updated."

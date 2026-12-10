@@ -2,18 +2,100 @@
   "config": {
     "step": {
       "user": {
-        "title": "Gruppe mit gemeinsamem Zeitplan",
-        "description": "Lege eine Gruppe an, z. B. „Steckdosen Wohnzimmer“. Steckdosen fügst du danach an der Integration über „Ausgang hinzufügen“ hinzu. Zeiten, Wochentage und Monate stellst du an den Entitäten der Gruppe ein.",
+        "title": "Neue Gruppe – Schritt 1 von 4: Name",
+        "description": "Eine **Gruppe** fasst Steckdosen zusammen, die nach **demselben Zeitplan** schalten – zum Beispiel alle Steckdosen am Fenster oder im Garten.\n\nDer Assistent führt dich in 4 Schritten durch:\n1. Name der Gruppe\n2. Wann eingeschaltet werden soll\n3. Die erste Steckdose\n4. Kontrolle und Start\n\nAlles lässt sich später in der Dashboard-Karte ändern.",
         "data": {
-          "name": "Name",
-          "schedule_entity": "Zeitplan-Helfer (optional)"
+          "name": "Name der Gruppe"
         },
         "data_description": {
-          "schedule_entity": "Leer lassen: Die Schaltzeiten stellst du dann direkt über die Entitäten Zeit 1/2 Ein/Aus und die Wochentag-Schalter ein. Nur wählen, wenn ein vorhandener Zeitplan-Helfer genutzt werden soll."
+          "name": "Ein kurzer, eindeutiger Name, z. B. „Std Fenster“ oder „Weihnachtsbeleuchtung“."
+        }
+      },
+      "zeiten": {
+        "title": "Schritt 2 von 4: Wann soll eingeschaltet werden?",
+        "description": "Lege fest, wann die Steckdosen der Gruppe **„{name}“** im Betrieb **Automatik** an sind.\n\n- Es gibt bis zu **zwei Zeitfenster** am Tag, z. B. morgens und abends.\n- Brauchst du nur eines, lass das 2. Zeitfenster leer.\n- Ein Fenster darf über Mitternacht gehen, z. B. 22:00 bis 01:00.",
+        "data": {
+          "zeit_1_ein": "1. Einschalten um",
+          "zeit_1_aus": "1. Ausschalten um",
+          "zeit_2_ein": "2. Einschalten um (optional)",
+          "zeit_2_aus": "2. Ausschalten um (optional)",
+          "wochentage": "An welchen Tagen?",
+          "wochenende_anders": "Am Wochenende andere Zeiten"
+        },
+        "data_description": {
+          "zeit_1_ein": "Beispiel: 05:30",
+          "zeit_1_aus": "Beispiel: 09:00",
+          "zeit_2_ein": "Beispiel: 16:00 – leer lassen, wenn nicht gebraucht",
+          "zeit_2_aus": "Beispiel: 22:30",
+          "wochentage": "Nicht angehakte Tage bleiben im Automatik-Betrieb aus.",
+          "wochenende_anders": "Einschalten, wenn Samstag und Sonntag andere Zeiten haben sollen. Du gibst sie im nächsten Schritt ein."
+        }
+      },
+      "wochenende": {
+        "title": "Schritt 2b von 4: Zeiten am Wochenende",
+        "description": "Werktags (Mo–Fr) gilt: **{werktag}**.\n\nGib hier die Zeiten für **Samstag und Sonntag** ein. Ein leeres 2. Zeitfenster ist abgeschaltet.",
+        "data": {
+          "zeit_1_ein": "1. Einschalten um",
+          "zeit_1_aus": "1. Ausschalten um",
+          "zeit_2_ein": "2. Einschalten um (optional)",
+          "zeit_2_aus": "2. Ausschalten um (optional)"
+        }
+      },
+      "steckdose": {
+        "title": "Schritt 3 von 4: Erste Steckdose",
+        "description": "Welche Steckdose soll die Gruppe **„{name}“** schalten? Wähle, wie sie angeschlossen ist:\n\n- **KNX:** Du kennst die Gruppenadresse aus der ETS, z. B. 0/3/1.\n- **Schon in Home Assistant:** Die Steckdose gibt es bereits als Schalter (z. B. WLAN-Steckdose, Shelly, Zigbee).\n\nWeitere Steckdosen fügst du später mit „Steckdose hinzufügen“ dazu.",
+        "menu_options": {
+          "steckdose_knx": "KNX-Steckdose (Gruppenadresse)",
+          "steckdose_entitaet": "Steckdose, die es schon in Home Assistant gibt",
+          "fertig": "Jetzt keine Steckdose – später hinzufügen"
+        }
+      },
+      "steckdose_knx": {
+        "title": "Schritt 3 von 4: KNX-Steckdose",
+        "description": "Home Assistant sendet **1 = Ein** und **0 = Aus** auf die Schaltadresse.\n\nMit einer **Rückmeldung** prüft die Gruppe nach jedem Schalten, ob die Steckdose wirklich geschaltet hat, und meldet sonst eine Störung.",
+        "data": {
+          "name": "Name der Steckdose",
+          "knx_address": "KNX-Schaltadresse",
+          "knx_feedback": "Rückmeldung (empfohlen)"
+        },
+        "data_description": {
+          "name": "z. B. „Steckdose Fenster“",
+          "knx_address": "Gruppenadresse zum Schalten, z. B. 0/3/1. Mehrere mit Komma trennen.",
+          "knx_feedback": "Die KNX-Entität, die den Status der Steckdose zeigt (z. B. ein Schalter mit Statusadresse 0/3/3). Leer lassen, wenn es keine gibt."
+        }
+      },
+      "steckdose_entitaet": {
+        "title": "Schritt 3 von 4: Steckdose aus Home Assistant",
+        "description": "Wähle den Schalter aus, den die Gruppe ein- und ausschalten soll. Sein Zustand dient gleichzeitig als Rückmeldung.",
+        "data": {
+          "name": "Name der Steckdose",
+          "output_entities": "Schalter / Steckdose"
+        },
+        "data_description": {
+          "name": "z. B. „Steckdose Garten“",
+          "output_entities": "Ein oder mehrere Schalter, Lichter, Lüfter oder Helfer (input_boolean)."
+        }
+      },
+      "fertig": {
+        "title": "Schritt 4 von 4: Alles richtig?",
+        "description": "**Gruppe:** {name}\n**Einschaltzeiten:** {zeiten}\n**Tage:** {tage}\n**Steckdose:** {steckdose}\n\nWähle noch, wie die Gruppe starten soll, und klicke auf **Absenden**.\n\nDanach findest du alles in der Dashboard-Karte `custom:hand-auto-aus-card`: Betriebsart umschalten, Zeiten ändern, Kalender, Protokoll und weitere Steckdosen.",
+        "data": {
+          "start_modus": "Betriebsart zum Start"
+        },
+        "data_description": {
+          "start_modus": "Automatik = nach den Zeiten oben. Hand Ein = immer an. Aus = immer aus. Manuell = Home Assistant schaltet nicht."
         }
       }
     },
-    "error": {}
+    "error": {
+      "name_fehlt": "Bitte einen Namen eingeben.",
+      "name_vorhanden": "Eine Gruppe mit diesem Namen gibt es schon.",
+      "zeit_fehlt": "Bitte Ein- und Ausschaltzeit angeben (oder beide leer lassen).",
+      "zeit_gleich": "Ein- und Ausschaltzeit sind gleich – so würde nie geschaltet.",
+      "kein_tag": "Bitte mindestens einen Tag wählen.",
+      "no_output": "Bitte eine KNX-Adresse oder mindestens einen Schalter angeben.",
+      "invalid_address": "Ungültige KNX-Adresse. Richtig ist z. B. 0/3/1."
+    }
   },
   "options": {
     "step": {
@@ -50,6 +132,25 @@
       "options": {
         "sperren": "Automatik gesperrt, solange ein Termin läuft (z. B. Urlaub)",
         "nur_termin": "Automatik nur aktiv, solange ein Termin läuft"
+      }
+    },
+    "wochentage": {
+      "options": {
+        "montag": "Montag",
+        "dienstag": "Dienstag",
+        "mittwoch": "Mittwoch",
+        "donnerstag": "Donnerstag",
+        "freitag": "Freitag",
+        "samstag": "Samstag",
+        "sonntag": "Sonntag"
+      }
+    },
+    "start_modus": {
+      "options": {
+        "auto": "Automatik (nach Zeitplan)",
+        "hand": "Hand Ein (immer an)",
+        "aus": "Aus (immer aus)",
+        "manuell": "Manuell (HA schaltet nicht)"
       }
     }
   },
@@ -181,25 +282,10 @@
   "config_subentries": {
     "ausgang": {
       "initiate_flow": {
-        "user": "Ausgang hinzufügen"
+        "user": "Steckdose hinzufügen"
       },
       "entry_type": "Ausgang",
       "step": {
-        "user": {
-          "title": "Ausgang hinzufügen",
-          "description": "Eine Steckdose (oder ein anderer Ausgang) mit eigener Adresse und eigener Rückmeldung. Sie folgt dem Zeitplan der Gruppe.",
-          "data": {
-            "name": "Name",
-            "knx_address": "KNX-Gruppenadresse(n) Schalten",
-            "knx_feedback": "KNX-Rückmeldung (Statusadresse)",
-            "output_entities": "Zu schaltende Entitäten (optional)"
-          },
-          "data_description": {
-            "knx_address": "z. B. 0/3/1 – mehrere mit Komma trennen. Gesendet wird DPT 1 (1 = Ein, 0 = Aus).",
-            "knx_feedback": "KNX-Entität auf der Statusadresse dieses Ausgangs, z. B. switch mit state_address oder binary_sensor.",
-            "output_entities": "Statt oder zusätzlich zu KNX: Schalter, Licht, input_boolean, Lüfter."
-          }
-        },
         "reconfigure": {
           "title": "Ausgang ändern",
           "data": {
@@ -213,11 +299,45 @@
             "knx_feedback": "KNX-Entität auf der Statusadresse dieses Ausgangs, z. B. switch mit state_address oder binary_sensor.",
             "output_entities": "Statt oder zusätzlich zu KNX: Schalter, Licht, input_boolean, Lüfter."
           }
+        },
+        "user": {
+          "title": "Steckdose hinzufügen",
+          "description": "Die neue Steckdose schaltet nach dem Zeitplan der Gruppe **„{gruppe}“**. Wie ist sie angeschlossen?\n\n- **KNX:** Gruppenadresse aus der ETS, z. B. 0/3/1.\n- **Schon in Home Assistant:** z. B. WLAN-Steckdose, Shelly, Zigbee.",
+          "menu_options": {
+            "knx": "KNX-Steckdose (Gruppenadresse)",
+            "entitaet": "Steckdose, die es schon in Home Assistant gibt"
+          }
+        },
+        "knx": {
+          "title": "KNX-Steckdose für „{gruppe}“",
+          "description": "Home Assistant sendet **1 = Ein** und **0 = Aus** auf die Schaltadresse.\n\nMit einer **Rückmeldung** prüft die Gruppe nach jedem Schalten, ob die Steckdose wirklich geschaltet hat, und meldet sonst eine Störung.",
+          "data": {
+            "name": "Name der Steckdose",
+            "knx_address": "KNX-Schaltadresse",
+            "knx_feedback": "Rückmeldung (empfohlen)"
+          },
+          "data_description": {
+            "name": "z. B. „Steckdose Fenster“",
+            "knx_address": "Gruppenadresse zum Schalten, z. B. 0/3/1. Mehrere mit Komma trennen.",
+            "knx_feedback": "Die KNX-Entität, die den Status der Steckdose zeigt (z. B. ein Schalter mit Statusadresse 0/3/3). Leer lassen, wenn es keine gibt."
+          }
+        },
+        "entitaet": {
+          "title": "Steckdose für „{gruppe}“",
+          "description": "Wähle den Schalter aus, den die Gruppe ein- und ausschalten soll. Sein Zustand dient gleichzeitig als Rückmeldung.",
+          "data": {
+            "name": "Name der Steckdose",
+            "output_entities": "Schalter / Steckdose"
+          },
+          "data_description": {
+            "name": "z. B. „Steckdose Garten“",
+            "output_entities": "Ein oder mehrere Schalter, Lichter, Lüfter oder Helfer (input_boolean)."
+          }
         }
       },
       "error": {
-        "no_output": "Bitte eine KNX-Adresse oder mindestens eine Entität angeben.",
-        "invalid_address": "Ungültige KNX-Adresse (Format 1/2/3)."
+        "no_output": "Bitte eine KNX-Adresse oder mindestens einen Schalter angeben.",
+        "invalid_address": "Ungültige KNX-Adresse. Richtig ist z. B. 0/3/1."
       },
       "abort": {
         "reconfigure_successful": "Ausgang geändert."

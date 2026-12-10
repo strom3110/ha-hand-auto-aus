@@ -422,6 +422,15 @@ class HandAutoAusController(_Listeners):
         }
         self._restored_times: set[str] = set()
         self.weekdays: dict[str, bool] = {k: True for k in WEEKDAY_KEYS}
+        # Startwerte aus dem Einrichtungs-Assistenten (gelten, bis Entitäten eigene Werte haben)
+        for key, value in (entry.data.get("start_zeiten") or {}).items():
+            if key in self.times and (parsed := dt_util.parse_time(str(value))) is not None:
+                self.times[key] = parsed
+                self._restored_times.add(key)
+        if start_days := entry.data.get("start_wochentage"):
+            self.weekdays = {k: k in start_days for k in WEEKDAY_KEYS}
+        if entry.data.get("start_modus") in MODES:
+            self.mode = entry.data["start_modus"]
         opt_months = [str(m) for m in (entry.options.get(CONF_MONTHS) or DEFAULTS[CONF_MONTHS])]
         self.months: dict[str, bool] = {
             k: str(i + 1) in opt_months for i, k in enumerate(MONTH_KEYS)
